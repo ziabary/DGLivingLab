@@ -1,0 +1,32 @@
+/* Arabic Font CSS */
+/* Using system fonts instead of Google Fonts CDN */
+
+/* Arabic font variables */
+:root {
+  --tuif-arabic-font: 'Segoe UI', 'Tahoma', 'Arial', sans-serif;
+}
+
+/* Apply Arabic font to Arabic content */
+[dir="rtl"] {
+  font-family: var(--tuif-arabic-font);
+}
+
+/* Arabic-specific typography */
+[lang="ar"] {
+  font-family: var(--tuif-arabic-font);
+  line-height: 1.8;
+  letter-spacing: 0.02em;
+}
+
+/* Arabic input styling */
+[dir="rtl"] input,
+[dir="rtl"] textarea,
+[dir="rtl"] .q-field__control {
+  font-family: var(--tuif-arabic-font);
+  text-align: right;
+}
+
+/* Arabic button styling */
+[dir="rtl"] .q-btn {
+  font-family: var(--tuif-arabic-font);
+}

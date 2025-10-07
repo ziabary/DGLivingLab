@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>آزمایشگاه زنده تنظیم‌گری داده‌ها</title>
+    
+    <!-- Persian Fonts -->
+    <link rel="preconnect" href="/fonts/IranSansX/fontinran.css">
+    
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Sticky Header -->
+    <header id="header">
+        <div class="header-logos">
+            <img src="img/logo1.png" alt="Logo 1" class="logo">
+            <img src="img/logo2.png" alt="Logo 2" class="logo">
+        </div>
+        <h1 class="header-title">آزمایشگاه زنده تنظیم‌گری داده‌ها</h1>
+        <div class="header-logos">
+            <img src="img/logo3.png" alt="Logo 3" class="logo">
+            <img src="img/logo4.png" alt="Logo 4" class="logo">
+        </div>
+    </header>
+
+    <!-- Background -->
+    <div id="background">
+        <img src="img/background.jpg" alt="Background" id="bg-image">
+        <div class="overlay"></div>
+    </div>
+
+    <!-- Main Content -->
+    <main id="main-content">
+        <div class="content-container">
+            <!-- Timer Section -->
+            <div id="timer-section" class="timer-section">
+                <div class="timer-container">
+                    <!-- Right side - Stage Info -->
+                    <div class="timer-right">
+                        <div id="timer-title" class="stage-title">عنوان مرحله</div>
+                        <div class="timer-controls">
+                            <button id="timer-control-btn" class="timer-btn start-btn btn" title="شروع">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M8 5v14l11-7z"/>
+                                </svg>
+                                <span class="btn-text">شروع</span>
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Left side - Timer -->
+                    <div class="timer-left">
+                        <div id="timer-display" class="timer-display">00:00</div>
+                    </div>
+
+                </div>
+                
+                <div class="timer-content">
+                    <!-- Custom content will be rendered here -->
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- News Carousel Footer -->
+    <footer id="news-footer">
+        <div class="news-lanes">
+            <div class="news-lane lane-1">
+                <div class="news-label">خبرنگار ۱</div>
+                <div class="news-content" data-lane="1"></div>
+            </div>
+            <div class="news-lane lane-2">
+                <div class="news-label">خبرنگار ۲</div>
+                <div class="news-content" data-lane="2"></div>
+            </div>
+            <div class="news-lane lane-3">
+                <div class="news-label">خبرنگار ۳</div>
+                <div class="news-content" data-lane="3"></div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts -->
+    <script type="module" src="js/app.js"></script>
+</body>
+</html>

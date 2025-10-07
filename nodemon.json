@@ -1,0 +1,7 @@
+{
+  "watch": ["ui", "server.js"],
+  "ext": "js,html,css",
+  "ignore": ["node_modules", "*.log"],
+  "exec": "node server.js",
+  "delay": 500
+}
