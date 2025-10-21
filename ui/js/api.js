@@ -187,6 +187,21 @@ export async function getStep1State(roundNumber) {
     return await apiRequest('GET', `/api/step1-state/${roundNumber}`);
 }
 
+// Get Step2Internal live state (story + event card) by round number
+export async function getStep2State(roundNumber) {
+    if (shouldUseMockAPI()) {
+        return {
+            success: true,
+            data: {
+                eventCard: null,
+                story: null
+            }
+        };
+    }
+    
+    return await apiRequest('GET', `/api/step2-state/${roundNumber}`);
+}
+
 export async function getImpactCards() {
     if (shouldUseMockAPI()) {
         // Mock implementation - return mock impact cards

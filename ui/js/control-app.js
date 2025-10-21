@@ -1,5 +1,6 @@
 // Control Panel Application
 import Timer from "./timer.js";
+import NewsModule from "./news-module.js";
 import WelcomeStage from "./stages/WelcomeStage.js";
 import IntroductionStage from "./stages/IntroductionStage.js";
 import Step1Intro from "./stages/Step1Intro.js";
@@ -107,8 +108,8 @@ class ControlPanelApp {
         // Initialize timer module
         this.timer = new Timer();
         
-        // Initialize news module
-        this.newsModule = null; // Control panel doesn't need news module initially
+        // Initialize news module (needed for Step2Internal and later stages)
+        this.newsModule = new NewsModule();
         
         // Set up event handlers for state changes
         this.timer.onPause = () => {
@@ -196,14 +197,20 @@ class ControlPanelApp {
         this.currentStage = stage;
         stage.setApp(this);
         
-        // Toggle news visibility (robust: body class + inline style)
+        // Toggle news visibility (robust: body class + inline style + hidden class)
         const newsFooter = document.getElementById("news-footer");
         const showNews = stage.shouldShowNews();
         if (showNews === false) {
-            if (newsFooter) newsFooter.style.display = "none";
+            if (newsFooter) {
+                newsFooter.style.display = "none";
+                newsFooter.classList.add("hidden");
+            }
             document.body.classList.add("hide-news");
         } else {
-            if (newsFooter) newsFooter.style.display = "";
+            if (newsFooter) {
+                newsFooter.style.display = "";
+                newsFooter.classList.remove("hidden");
+            }
             document.body.classList.remove("hide-news");
         }
         

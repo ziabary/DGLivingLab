@@ -6,6 +6,7 @@ export class NewsModule {
     constructor() {
         this.newsContainer = null;
         this.newsItems = {};
+        this.customReporterNames = []; // Store custom reporter names separately
         this.currentIndex = 0; // no longer used for rotation, kept for compatibility
         this.intervalId = null;
         this.isRunning = false;
@@ -186,11 +187,33 @@ export class NewsModule {
             
             console.log('✅ News loaded:', data.news);
             
-            // Convert array to object format
-            this.newsItems = {};
-            data.news.forEach(reporter => {
-                this.newsItems[reporter.name] = reporter.items.length > 0 ? reporter.items : ['هنوز خبری گزارش نکرده است'];
-            });
+            // If we have custom reporter names, use them; otherwise use names from API
+            if (this.customReporterNames && this.customReporterNames.length > 0) {
+                console.log('📰 Using custom reporter names for news items');
+                // Map API news to custom reporter names by index
+                const newNewsItems = {};
+                this.customReporterNames.forEach((customName, index) => {
+                    if (data.news[index]) {
+                        newNewsItems[customName] = data.news[index].items.length > 0 ? 
+                            data.news[index].items : 
+                            ['هنوز خبری گزارش نکرده است'];
+                    } else {
+                        newNewsItems[customName] = [];
+                    }
+                });
+                this.newsItems = newNewsItems;
+            } else {
+                console.log('📰 Using API reporter names for news items');
+                // Convert array to object format using API names
+                this.newsItems = {};
+                data.news.forEach(reporter => {
+                    this.newsItems[reporter.name] = reporter.items.length > 0 ? 
+                        reporter.items : 
+                        ['هنوز خبری گزارش نکرده است'];
+                });
+            }
+            
+            console.log('📰 Final newsItems keys:', Object.keys(this.newsItems));
             
             // Update display with reporter names
             this.updateDisplay();
@@ -207,8 +230,10 @@ export class NewsModule {
         // build each lane: ensure content width >= container, duplicate two groups
         this.laneStates = [];
         this.lanes.forEach((laneEl, laneIdx) => {
-            const reporterNames = Object.keys(this.newsItems);
-            const reporter = reporterNames[laneIdx] || `خبرنگار ${laneIdx+1}`;
+            // Use custom reporter names if available, otherwise fall back to newsItems keys or default
+            const reporter = (this.customReporterNames && this.customReporterNames[laneIdx]) || 
+                            Object.keys(this.newsItems)[laneIdx] || 
+                            `خبرنگار ${laneIdx+1}`;
             const labelEl = laneEl.parentElement && laneEl.parentElement.querySelector('.news-label');
             if (labelEl) {
                 labelEl.textContent = reporter;
@@ -219,7 +244,17 @@ export class NewsModule {
                 // Remove old listeners and add new one
                 labelEl.onclick = () => this.showAddNewsModal(reporter);
             }
-            const itemsArr = Array.isArray(this.newsItems[reporter]) ? this.newsItems[reporter] : [];
+            // Try to get items using custom name first, then fallback to any matching key
+            let itemsArr = [];
+            if (this.newsItems[reporter]) {
+                itemsArr = Array.isArray(this.newsItems[reporter]) ? this.newsItems[reporter] : [];
+            } else {
+                // Fallback: try to match by lane index in newsItems keys
+                const itemKeys = Object.keys(this.newsItems);
+                if (itemKeys[laneIdx]) {
+                    itemsArr = Array.isArray(this.newsItems[itemKeys[laneIdx]]) ? this.newsItems[itemKeys[laneIdx]] : [];
+                }
+            }
             const containerW = laneEl.clientWidth || laneEl.offsetWidth || 0;
             if (!containerW) return; // layout not ready; will be retried by observer
             // If no items -> static message, no animation
@@ -389,6 +424,39 @@ export class NewsModule {
         this.stopNewsCycle();
         this.newsItems = [];
         this.newsContainer = null;
+    }
+    
+    // Update reporter names in the UI
+    updateReporterNames(reporterNames) {
+        console.log('🔄 Updating reporter names in news lanes:', reporterNames);
+        
+        // Store custom reporter names
+        this.customReporterNames = reporterNames;
+        console.log('💾 Stored custom reporter names:', this.customReporterNames);
+        
+        // Update newsItems to use custom names as keys (preserve existing news items)
+        const oldNewsItems = { ...this.newsItems };
+        const oldKeys = Object.keys(oldNewsItems);
+        this.newsItems = {};
+        
+        reporterNames.forEach((name, index) => {
+            if (name) {
+                // If there's existing news at this index, preserve it
+                const oldKey = oldKeys[index];
+                if (oldKey && oldNewsItems[oldKey]) {
+                    this.newsItems[name] = oldNewsItems[oldKey];
+                } else {
+                    this.newsItems[name] = [];
+                }
+            }
+        });
+        
+        console.log('📰 Updated newsItems with custom names:', Object.keys(this.newsItems));
+        
+        // Update the display to reflect the new names
+        this.updateDisplay();
+        
+        console.log('✅ Reporter names update complete');
     }
 }
 

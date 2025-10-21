@@ -38,6 +38,7 @@ const startServer = async () => {
         // Mount API routes using require after initialization
         app.use('/api/auth', require('./api/routes/auth'));
 app.use('/api/step1-state', require('./api/routes/step1-state'));
+app.use('/api/step2-state', require('./api/routes/step2-state'));
         app.use('/api/labs', require('./api/routes/labs'));
         app.use('/api/rounds', require('./api/routes/rounds'));
         app.use('/api/votes', require('./api/routes/votes'));

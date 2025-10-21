@@ -125,7 +125,7 @@ option {
 .timer-container {
   display: flex;
   gap: 2rem;
-  max-height: 250px;
+  max-height: 180px;
 }
 
 /* Left side - Timer */

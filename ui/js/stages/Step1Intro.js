@@ -747,9 +747,12 @@ export default class Step1Intro extends AbstractStage {
             // Only save if at least one field is not empty
             if (reporters.some(r => r) || publics.some(p => p)) {
                 const roundId = this.app?.currentRoundId || 1;
+                console.log('💾 [DEBUG] Auto-saving participants to roundId:', roundId, 'reporters:', reporters, 'publics:', publics);
                 const result = await addParticipants(roundId, reporters, publics);
                 if (result.success) {
-                    console.log('✅ Participants auto-saved');
+                    console.log('✅ Participants auto-saved to database');
+                } else {
+                    console.error('❌ Failed to save participants:', result.error);
                 }
             }
         } catch (error) {
