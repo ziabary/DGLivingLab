@@ -18,6 +18,8 @@ export class NewsModule {
         this.lanes = [];
         this.laneStates = [];
         this.currentRoundId = null;
+        // Track rendered content to prevent unnecessary DOM rebuilds
+        this._renderedContentHashes = {};
         
         this.initializeElements();
         this.setupAddNewsModal();
@@ -352,13 +354,43 @@ export class NewsModule {
                 console.warn(`⚠️ Lane ${laneIdx} has no width, skipping`);
                 return; // layout not ready; will be retried by observer
             }
+            
+            // Create a hash of the content to detect changes
+            const contentHash = `${reporter}:${JSON.stringify(itemsArr)}:${containerW}`;
+            const lastHash = this._renderedContentHashes[laneIdx];
+            
+            // If content hasn't changed and DOM is already built, skip rebuild
+            if (contentHash === lastHash && laneEl.querySelector('.news-group')) {
+                console.log(`📰 [DEBUG] Lane ${laneIdx} content unchanged, skipping DOM rebuild`);
+                // Still need to track this lane state for animation
+                const groups = laneEl.querySelectorAll('.news-group');
+                if (groups.length >= 2) {
+                    const g0 = groups[0];
+                    const g1 = groups[1];
+                    const w0 = Math.ceil(g0.getBoundingClientRect().width);
+                    const w1 = Math.ceil(g1.getBoundingClientRect().width);
+                    // Try to preserve existing x positions from transform
+                    let x0 = 0, x1 = -w1;
+                    const t0 = g0.style.transform.match(/translateX\(([^)]+)px\)/);
+                    const t1 = g1.style.transform.match(/translateX\(([^)]+)px\)/);
+                    if (t0) x0 = parseFloat(t0[1]);
+                    if (t1) x1 = parseFloat(t1[1]);
+                    const state = { laneEl, groups: [g0, g1], x: [x0, x1], w: [w0, w1], containerW };
+                    this.laneStates.push(state);
+                }
+                return;
+            }
+            
+            // Content changed, update hash and rebuild DOM
+            this._renderedContentHashes[laneIdx] = contentHash;
+            
             // If no items -> static message, no animation
             if (itemsArr.length === 0) {
                 console.log(`📰 [DEBUG] Lane ${laneIdx} has no items, showing default message`);
                 laneEl.innerHTML = `<span class=\"news-item\">هنوز خبری گزارش نکرده است</span>`;
                 return;
             }
-            console.log(`📰 [DEBUG] Lane ${laneIdx} rendering ${itemsArr.length} items`);
+            console.log(`📰 [DEBUG] Lane ${laneIdx} content changed, rebuilding ${itemsArr.length} items`);
 
 
             // Build content and measure; add spacer if content narrower than container

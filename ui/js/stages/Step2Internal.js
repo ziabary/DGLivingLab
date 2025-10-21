@@ -223,26 +223,17 @@ export default class Step2Internal extends AbstractStage {
         console.log('🔍 [DEBUG] isViewerMode:', isViewerMode);
         
         if (isViewerMode) {
-            // Viewer mode: FIRST load reporters and initialize news, THEN start polling
-            console.log('📺 [VIEWER] Initializing reporters before starting polling...');
-            console.log('📺 [VIEWER] News module exists?', !!(this.app && this.app.newsModule));
-            console.log('📺 [VIEWER] News container exists?', !!document.getElementById('news-footer'));
-            console.log('📺 [VIEWER] News lanes count:', document.querySelectorAll('.news-content[data-lane]').length);
+            // Viewer mode: Data comes from comprehensive /api/viewer-state endpoint
+            // No need for separate polling - the app-level polling handles everything
+            console.log('📺 [VIEWER] Step2Internal in viewer mode - data comes from comprehensive endpoint');
+            console.log('📺 [VIEWER] News module will be updated by app-level sync');
             
-            await this.loadReportersAndInitNews(true); // true = read-only mode
-            console.log('📺 [VIEWER] Reporters initialized, now starting polling...');
-            
-            // Verify news module state after initialization
+            // Just ensure news module is in read-only mode
             if (this.app && this.app.newsModule) {
-                console.log('📺 [VIEWER] News module state after init:');
-                console.log('  - customReporterNames:', this.app.newsModule.customReporterNames);
-                console.log('  - newsItems keys:', Object.keys(this.app.newsModule.newsItems));
-                console.log('  - lanes:', this.app.newsModule.lanes.length);
-                console.log('  - isReadOnly:', this.app.newsModule.isReadOnly);
+                this.app.newsModule.setReadOnly(true);
+                console.log('📺 [VIEWER] News module set to read-only');
             }
             
-            // Now start polling for live state updates
-            this.startPolling();
             return;
         }
         
@@ -739,6 +730,27 @@ export default class Step2Internal extends AbstractStage {
     // Clean up when leaving the stage
     onDestroy() {
         this.stopPolling();
+    }
+    
+    // NEW: Receive comprehensive data from server (viewer mode)
+    updateFromViewerState(viewerState) {
+        console.log('📺 [Step2] Updating from viewer state:', viewerState);
+        
+        // Update story and event card in live state
+        this.liveState = {
+            story: viewerState.story,
+            eventCard: viewerState.eventCard,
+            reporters: viewerState.reporters
+        };
+        
+        // If in viewer mode, re-render the content with new data
+        if (this.app?.isViewerMode) {
+            const contentArea = document.querySelector('.timer-content');
+            if (contentArea) {
+                contentArea.innerHTML = this.renderViewerContent();
+                console.log('✅ [Step2] Viewer content updated from server data');
+            }
+        }
     }
 }
 

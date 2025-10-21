@@ -436,14 +436,23 @@ class ControlPanelApp {
             
             if (!state) return false;
             
+            // Get authoritative values from server
             this.roundIndex = state.roundIndex ?? 0;
-            this.currentRoundId = state.roundId || (this.roundIndex + 1);
+            this.currentRoundId = state.roundId; // MUST come from server
             this.labId = result.data?.labId || null;
             
-            console.log("🔍 [DEBUG] Creating stage:", {
+            // Validate currentRoundId
+            if (!this.currentRoundId) {
+                console.error('❌ [CONTROLLER CRITICAL] Server did not provide currentRoundId!');
+                console.error('❌ [CONTROLLER] Cannot proceed without authoritative roundId from server.');
+                return false;
+            }
+            
+            console.log("🔍 [CONTROLLER] State restored from SERVER (authoritative):", {
                 stageClass: state.stageClass,
                 stageOptions: state.stageOptions,
-                appRoundIndex: this.roundIndex
+                roundIndex: this.roundIndex,
+                currentRoundId: this.currentRoundId
             });
             
             let stage = null;

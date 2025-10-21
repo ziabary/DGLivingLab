@@ -11,6 +11,7 @@ export class Timer {
         this.onTick = null; // optional callback
         this.countdownAudio = {};
         this.lastAnnouncedSecond = null;
+        this.title = ''; // Store current title for comparison
         
         this.initializeElements();
         this.bindEvents();
@@ -43,6 +44,7 @@ export class Timer {
 
     render(title = 'تایمر فعال') {
         // Update title if element exists
+        this.title = title;
         if (this.titleElement) {
             this.titleElement.textContent = title;
         }
@@ -91,6 +93,7 @@ export class Timer {
         if (this.isRunning) return;
         
         this.timeRemaining = duration;
+        this.title = title;
         this.titleElement.textContent = title;
         this.isRunning = true;
         this.isPaused = false;
@@ -384,6 +387,7 @@ export class Timer {
     }
 
     setTitle(title) {
+        this.title = title;
         if (this.titleElement) {
             this.titleElement.textContent = title;
         }

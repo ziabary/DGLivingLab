@@ -15,43 +15,35 @@ class Proposal extends BaseModel {
     }
 
     async getProposalsByRound(roundId) {
+        // Get all proposals (proposals are global, not tied to rounds)
+        // Voting data will be added when round_approved_proposals table exists
         const sql = `
             SELECT 
                 p.*,
-                COALESCE(rap.votes_for, 0) as votes_for,
-                COALESCE(rap.votes_against, 0) as votes_against,
-                COALESCE(rap.votes_abstain, 0) as votes_abstain,
-                COALESCE(rap.approved, 0) as approved
+                0 as votes_for,
+                0 as votes_against,
+                0 as votes_abstain,
+                0 as approved
             FROM proposals p
-            LEFT JOIN round_approved_proposals rap ON p.id = rap.proposal_id AND rap.round_id = ?
             ORDER BY p.id ASC
         `;
         
         try {
-            return await this.db.all(sql, [roundId]);
+            return await this.db.all(sql);
         } catch (error) {
             throw new Error(`Error getting proposals by round: ${error.message}`);
         }
     }
 
     async getAvailableProposals(roundId) {
-        // Get proposals that haven't been used in this lab yet
+        // Get all proposals (filtering will be added when round_approved_proposals table exists)
         const sql = `
             SELECT p.* FROM proposals p
-            WHERE p.id NOT IN (
-                SELECT DISTINCT rap.proposal_id 
-                FROM round_approved_proposals rap
-                JOIN rounds r ON rap.round_id = r.id
-                JOIN labs l ON r.lab_id = l.id
-                WHERE l.id = (
-                    SELECT lab_id FROM rounds WHERE id = ?
-                )
-            )
             ORDER BY p.id ASC
         `;
         
         try {
-            return await this.db.all(sql, [roundId]);
+            return await this.db.all(sql);
         } catch (error) {
             throw new Error(`Error getting available proposals: ${error.message}`);
         }

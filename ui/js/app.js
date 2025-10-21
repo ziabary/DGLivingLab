@@ -346,31 +346,40 @@ export class App {
     }
   }
 
-  // State polling for viewer mode
+  // State polling for viewer mode - uses comprehensive /api/viewer-state endpoint
   startStatePolling() {
     if (!this.isViewerMode) return;
     
-    console.log("Starting state polling for viewer mode...");
+    console.log("📺 [VIEWER] Starting state polling (comprehensive endpoint)...");
     
     // Poll every second
     this.pollInterval = setInterval(async () => {
       try {
-        const result = await getApplicationState();
-        if (result.success) {
-          if (result.data) {
-            await this.syncStateFromServer(result.data);
-          } else {
-            // Server has no active rounds - reset to WelcomeStage
-            console.log("🔄 [VIEWER] No active rounds on server - resetting to WelcomeStage");
-            this.roundIndex = 0;
-            this.currentRoundId = null;
-            if (this.currentStage && !(this.currentStage instanceof WelcomeStage)) {
-              await this.gotoStage(new WelcomeStage({ autoStart: false }));
-            }
-          }
+        // Use the new comprehensive endpoint
+        const response = await fetch('/api/viewer-state');
+        const result = await response.json();
+        
+        if (!result.success) {
+          console.warn("📺 [VIEWER] API error:", result.error);
+          return;
         }
+        
+        if (!result.data) {
+          // Server has no active rounds - reset to WelcomeStage
+          console.log("🔄 [VIEWER] No active rounds on server - resetting to WelcomeStage");
+          this.roundIndex = 0;
+          this.currentRoundId = null;
+          if (this.currentStage && !(this.currentStage instanceof WelcomeStage)) {
+            await this.gotoStage(new WelcomeStage({ autoStart: false }));
+          }
+          return;
+        }
+        
+        // Sync state from comprehensive server response
+        await this.syncComprehensiveState(result.data);
+        
       } catch (error) {
-        console.warn("State polling error:", error);
+        console.warn("📺 [VIEWER] State polling error:", error);
       }
     }, 1000);
   }
@@ -379,6 +388,209 @@ export class App {
     if (this.pollInterval) {
       clearInterval(this.pollInterval);
       this.pollInterval = null;
+    }
+  }
+  
+  // New comprehensive state sync from /api/viewer-state endpoint
+  async syncComprehensiveState(viewerState) {
+    try {
+      console.log("📺 [VIEWER] Syncing comprehensive state:", {
+        stageClass: viewerState.stageClass,
+        roundIndex: viewerState.roundIndex,
+        roundId: viewerState.roundId,
+        story: viewerState.story ? `${viewerState.story.length} chars` : 'null',
+        eventCard: viewerState.eventCard ? 'present' : 'null',
+        reporters: viewerState.reporters?.length || 0,
+        publics: viewerState.publics?.length || 0,
+        hasNews: !!viewerState.news
+      });
+      
+      if (viewerState.story) {
+        console.log("📺 [VIEWER] Story preview:", viewerState.story.substring(0, 100) + "...");
+      }
+      if (viewerState.news) {
+        console.log("📺 [VIEWER] News items:", Object.keys(viewerState.news.items || {}).length, "reporters");
+      }
+      
+      // Update app-level state
+      this.roundIndex = viewerState.roundIndex ?? 0;
+      this.currentRoundId = viewerState.roundId;
+      this.labId = viewerState.labId;
+      
+      // Check if stage changed
+      const currentStateKey = this.currentStage ? this.currentStage.constructor.name : null;
+      const serverStageClass = viewerState.stageClass;
+      
+      if (currentStateKey !== serverStageClass) {
+        console.log("🔄 [VIEWER] Stage changed from", currentStateKey, "to", serverStageClass);
+        // Recreate stage with server data
+        await this.recreateStageFromViewerState(viewerState);
+        return;
+      }
+      
+      // Update timer state
+      this.syncTimerFromViewerState(viewerState.timer);
+      
+      // Update stage-specific data
+      if (this.currentStage) {
+        // Pass comprehensive data to the stage
+        if (this.currentStage.updateFromViewerState) {
+          console.log("📺 [VIEWER] Calling updateFromViewerState on stage");
+          this.currentStage.updateFromViewerState(viewerState);
+        } else {
+          console.warn("📺 [VIEWER] Stage doesn't have updateFromViewerState method");
+        }
+        
+        // Update news if this stage shows news
+        console.log('📺 [VIEWER] Checking news sync conditions:');
+        console.log('  - shouldShowNews():', this.currentStage.shouldShowNews());
+        console.log('  - viewerState.news:', viewerState.news);
+        console.log('  - viewerState.reporters:', viewerState.reporters);
+        console.log('  - this.newsModule:', this.newsModule);
+        
+        if (this.currentStage.shouldShowNews() && this.newsModule) {
+          console.log("📺 [VIEWER] ✅ All conditions met, syncing news from viewer state");
+          // Use reporters from top-level viewerState (all reporters), not from news (only reporters with news)
+          const newsData = {
+            reporters: viewerState.reporters || [],
+            items: viewerState.news?.items || {}
+          };
+          this.syncNewsFromViewerState(newsData);
+        } else {
+          console.warn("⚠️ [VIEWER] News sync skipped - conditions not met");
+        }
+      }
+      
+    } catch (error) {
+      console.error("📺 [VIEWER] Error syncing comprehensive state:", error);
+    }
+  }
+  
+  // Recreate stage from comprehensive viewer state
+  async recreateStageFromViewerState(viewerState) {
+    let stage = null;
+    const stageOptions = { roundIndex: viewerState.roundIndex };
+    
+    switch (viewerState.stageClass) {
+      case "WelcomeStage":
+        stage = new WelcomeStage(stageOptions);
+        break;
+      case "IntroductionStage":
+        stage = new IntroductionStage(stageOptions);
+        break;
+      case "Step1Intro":
+        stage = new Step1Intro(stageOptions);
+        break;
+      case "Step2Internal":
+        stage = new Step2Internal(stageOptions);
+        break;
+      case "Step3InterGroups":
+        stage = new Step3InterGroups(stageOptions);
+        break;
+      case "Step4Voting":
+        stage = new Step4Voting(stageOptions);
+        break;
+      case "Step5Result":
+        stage = new Step5Result(stageOptions);
+        break;
+      case "FinalResultStage":
+        stage = new FinalResultStage(stageOptions);
+        break;
+      default:
+        console.warn("Unknown stage class:", viewerState.stageClass);
+        return;
+    }
+    
+    await this.gotoStage(stage, { skipTimerInit: true });
+    
+    // Sync timer after stage creation
+    this.syncTimerFromViewerState(viewerState.timer);
+    
+    // Pass initial data to stage
+    if (stage.updateFromViewerState) {
+      stage.updateFromViewerState(viewerState);
+    }
+    
+    // Update news if applicable
+    if (stage.shouldShowNews() && this.newsModule) {
+      // Use reporters from top-level viewerState (all reporters), not from news (only reporters with news)
+      const newsData = {
+        reporters: viewerState.reporters || [],
+        items: viewerState.news?.items || {}
+      };
+      this.syncNewsFromViewerState(newsData);
+    }
+  }
+  
+  // Sync timer state from viewer state
+  syncTimerFromViewerState(timerState) {
+    if (!this.timer || !timerState) return;
+    
+    // Update timer display class
+    const timerDisplay = document.getElementById('timer-display');
+    if (timerDisplay) {
+      timerDisplay.classList.remove('running', 'paused', 'stopped');
+      timerDisplay.classList.add(timerState.status);
+    }
+    
+    // Always update title if it changed
+    if (timerState.title && this.timer.title !== timerState.title) {
+      console.log('📺 [VIEWER] Updating timer title from', this.timer.title, 'to', timerState.title);
+      this.timer.setTitle(timerState.title);
+    }
+    
+    // Sync timer state
+    if (timerState.status === 'running' && timerState.endEpochMs) {
+      if (!this.timer.isRunning || Math.abs(this.timer.endEpochMs - timerState.endEpochMs) > 2000) {
+        this.timer.startWithEndEpoch(timerState.endEpochMs, timerState.title);
+        this.timer.hidePausedOverlay();
+      }
+    } else if (timerState.status === 'paused') {
+      if (this.timer.isRunning) {
+        this.timer.pauseTimer();
+      }
+      this.timer.setTime(timerState.remaining);
+      this.timer.showPausedOverlay();
+    } else if (timerState.status === 'stopped') {
+      if (this.timer.isRunning) {
+        this.timer.stopTimer();
+      }
+      this.timer.setTime(timerState.remaining);
+      this.timer.hidePausedOverlay();
+    }
+  }
+  
+  // Sync news from viewer state
+  syncNewsFromViewerState(newsData) {
+    console.log('📺 [syncNewsFromViewerState] Called with newsData:', newsData);
+    console.log('📺 [syncNewsFromViewerState] this.newsModule:', this.newsModule);
+    
+    if (!this.newsModule) {
+      console.warn('⚠️ [syncNewsFromViewerState] No news module available');
+      return;
+    }
+    
+    if (!newsData) {
+      console.warn('⚠️ [syncNewsFromViewerState] No news data provided');
+      return;
+    }
+    
+    // Update reporter names
+    if (newsData.reporters && newsData.reporters.length > 0) {
+      console.log('📺 [syncNewsFromViewerState] Updating reporter names:', newsData.reporters);
+      this.newsModule.updateReporterNames(newsData.reporters);
+    } else {
+      console.warn('⚠️ [syncNewsFromViewerState] No reporters in news data');
+    }
+    
+    // Update news items
+    if (newsData.items) {
+      console.log('📺 [syncNewsFromViewerState] Updating news items:', Object.keys(newsData.items), 'reporters with', Object.values(newsData.items).flat().length, 'total items');
+      this.newsModule.newsItems = newsData.items;
+      this.newsModule.updateDisplay();
+      console.log('✅ [syncNewsFromViewerState] News display updated');
+    } else {
+      console.warn('⚠️ [syncNewsFromViewerState] No items in news data');
     }
   }
   

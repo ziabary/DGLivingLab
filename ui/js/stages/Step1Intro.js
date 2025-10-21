@@ -285,8 +285,9 @@ export default class Step1Intro extends AbstractStage {
         const isViewerMode = this.app?.isViewerMode || false;
         
         if (isViewerMode) {
-            // Viewer mode: start polling for live state
-            this.startPolling();
+            // Viewer mode: Data comes from comprehensive /api/viewer-state endpoint
+            // No need for stage-level polling - the app-level polling handles everything
+            console.log('📺 [VIEWER] Step1Intro in viewer mode - data comes from comprehensive endpoint');
             return;
         }
         
@@ -851,6 +852,78 @@ export default class Step1Intro extends AbstractStage {
             }
         } catch (error) {
             console.error('❌ [VIEWER] Error fetching Step1 live state:', error);
+        }
+    }
+    
+    // Update from comprehensive viewer state (called by app.js)
+    updateFromViewerState(viewerState) {
+        console.log('📺 [Step1] Updating from viewer state');
+        console.log('  - story:', viewerState.story ? `${viewerState.story.substring(0, 50)}...` : 'null');
+        console.log('  - eventCard:', viewerState.eventCard ? 'present' : 'null');
+        console.log('  - reporters:', viewerState.reporters);
+        console.log('  - publics:', viewerState.publics);
+        
+        // Check if story changed
+        const oldStory = this.liveState?.story || '';
+        const newStory = viewerState.story || '';
+        const storyChanged = oldStory !== newStory;
+        
+        // Check if event card, reporters, or publics changed
+        const eventCardChanged = JSON.stringify(this.liveState?.eventCard) !== JSON.stringify(viewerState.eventCard);
+        const reportersChanged = JSON.stringify(this.liveState?.reporters) !== JSON.stringify(viewerState.reporters);
+        const publicsChanged = JSON.stringify(this.liveState?.publics) !== JSON.stringify(viewerState.publics);
+        
+        // Check if this is first time (no previous state)
+        const isFirstUpdate = !this.liveState || Object.keys(this.liveState).length === 0;
+        
+        // Update live state
+        this.liveState = {
+            story: viewerState.story,
+            eventCard: viewerState.eventCard,
+            reporters: viewerState.reporters,
+            publics: viewerState.publics
+        };
+        
+        // If in viewer mode, re-render if needed
+        if (this.app?.isViewerMode) {
+            const contentArea = document.querySelector('.timer-content');
+            if (!contentArea) return;
+            
+            // Full re-render if first update or if event card, reporters, or publics changed
+            if (isFirstUpdate || eventCardChanged || reportersChanged || publicsChanged) {
+                console.log('📺 [Step1] Participants or event card changed, full re-render');
+                contentArea.innerHTML = this.renderViewerContent();
+                
+                // Auto-scroll if story exists
+                if (newStory) {
+                    setTimeout(() => {
+                        contentArea.scrollTop = contentArea.scrollHeight;
+                    }, 100);
+                }
+            }
+            // Just update story if only story changed (smooth streaming)
+            else if (storyChanged) {
+                console.log('📺 [Step1] Story updated (streaming)');
+                const storyContent = document.getElementById('viewer-story-content');
+                if (storyContent && newStory) {
+                    // Render markdown as HTML
+                    if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
+                        storyContent.innerHTML = marked.parse(newStory);
+                    } else {
+                        storyContent.textContent = newStory;
+                    }
+                    
+                    // Auto-scroll
+                    contentArea.scrollTop = contentArea.scrollHeight;
+                } else if (!storyContent && newStory) {
+                    // Element doesn't exist yet, do full render
+                    console.log('📺 [Step1] Story content element not found, doing full render');
+                    contentArea.innerHTML = this.renderViewerContent();
+                    setTimeout(() => {
+                        contentArea.scrollTop = contentArea.scrollHeight;
+                    }, 100);
+                }
+            }
         }
     }
     

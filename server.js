@@ -37,8 +37,9 @@ const startServer = async () => {
         
         // Mount API routes using require after initialization
         app.use('/api/auth', require('./api/routes/auth'));
-app.use('/api/step1-state', require('./api/routes/step1-state'));
-app.use('/api/step2-state', require('./api/routes/step2-state'));
+        app.use('/api/viewer-state', require('./api/routes/viewer-state')); // Single comprehensive endpoint for viewer
+        app.use('/api/step1-state', require('./api/routes/step1-state'));
+        app.use('/api/step2-state', require('./api/routes/step2-state'));
         app.use('/api/labs', require('./api/routes/labs'));
         app.use('/api/rounds', require('./api/routes/rounds'));
         app.use('/api/votes', require('./api/routes/votes'));
@@ -63,6 +64,7 @@ app.use('/api/step2-state', require('./api/routes/step2-state'));
                 version: '1.0.0',
                 endpoints: {
                     auth: '/api/auth',
+                    viewerState: '/api/viewer-state (comprehensive viewer data)',
                     labs: '/api/labs',
                     rounds: '/api/rounds',
                     votes: '/api/votes',
