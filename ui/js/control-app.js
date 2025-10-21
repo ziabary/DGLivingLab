@@ -196,6 +196,17 @@ class ControlPanelApp {
         this.currentStage = stage;
         stage.setApp(this);
         
+        // Toggle news visibility (robust: body class + inline style)
+        const newsFooter = document.getElementById("news-footer");
+        const showNews = stage.shouldShowNews();
+        if (showNews === false) {
+            if (newsFooter) newsFooter.style.display = "none";
+            document.body.classList.add("hide-news");
+        } else {
+            if (newsFooter) newsFooter.style.display = "";
+            document.body.classList.remove("hide-news");
+        }
+        
         // Render
         this.timer.setContentModule(stage);
         this.timer.render(stage.getTitle());

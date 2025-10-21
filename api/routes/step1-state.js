@@ -64,12 +64,23 @@ router.get('/:roundNumber', async (req, res) => {
         const reporters = participants.filter(p => p.role === 'reporter').map(p => p.name);
         const publics = participants.filter(p => p.role === 'public').map(p => p.name);
         
+        // Get story for this round (step2intro stage)
+        const story = await database.get(`
+            SELECT story_text FROM round_stories
+            WHERE round_id = ? AND stage = 'step2intro'
+            ORDER BY created_at DESC
+            LIMIT 1
+        `, [roundId]);
+        
+        console.log('🔍 [DEBUG] Story:', story ? 'Found (' + story.story_text.length + ' chars)' : 'Not found');
+        
         res.json({
             success: true,
             data: {
                 eventCard: eventCard || null,
                 reporters: reporters,
-                publics: publics
+                publics: publics,
+                story: story ? story.story_text : null
             }
         });
     } catch (error) {

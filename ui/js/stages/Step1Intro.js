@@ -11,6 +11,7 @@ export default class Step1Intro extends AbstractStage {
         this.storyText = '';
         this.liveState = null; // For viewer mode
         this.pollInterval = null; // For polling live state in viewer mode
+        this.lastStoryLength = 0; // Track story length to prevent re-render flicker
     }
 
     renderContent() {
@@ -180,7 +181,42 @@ export default class Step1Intro extends AbstractStage {
             text-align: center;
             padding: 2rem;
         }
-        </style>
+        .story-section {
+            margin-top: 2rem;
+            padding: 2rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 1rem;
+            backdrop-filter: blur(10px);
+        }
+        .story-title {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #3498db;
+            margin-bottom: 1.5rem;
+            text-align: center;
+        }
+        .story-content {
+            font-size: 1.2rem;
+            line-height: 1.4;
+            color: #ecf0f1;
+            text-align: justify;
+        }
+        .story-content h1, .story-content h2, .story-content h3 {
+            color: #3498db;
+            margin: 1.5rem 0 1rem 0;
+        }
+        .story-content p {
+            margin-bottom: 1rem;
+        }
+        .story-content strong {
+            color: #f39c12;
+        }
+        .story-loading {
+            color: #95a5a6;
+            font-style: italic;
+            text-align: center;
+        }
+        </style
         <div class="viewer-step1">
             ${this.roundIndex >= 2 ? '<div class="role-rotation-text">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>' : ''}
             
@@ -222,6 +258,20 @@ export default class Step1Intro extends AbstractStage {
                             <div class="participant-name">${name}</div>
                         `).join('') : '<div class="empty-state">در انتظار اسامی...</div>'}
                     </div>
+                </div>
+            </div>
+            
+            <!-- Story section below the cards -->
+            <div class="story-section">
+                <div class="story-title">📖 داستانک</div>
+                <div class="story-content" id="viewer-story-content">
+                    ${this.liveState?.story ? 
+                        (typeof marked !== 'undefined' && typeof marked.parse === 'function' ? 
+                            marked.parse(this.liveState.story) : 
+                            this.liveState.story
+                        ) : 
+                        '<div class="story-loading">در انتظار داستانک...</div>'
+                    }
                 </div>
             </div>
         </div>
@@ -451,7 +501,7 @@ export default class Step1Intro extends AbstractStage {
             
             // Prepare the data to send
             const storyRequest = {
-                roundNumber: this.roundIndex + 1, // Convert 0-based to 1-based
+                roundNumber: this.roundIndex, // roundIndex is already 1-based (1, 2, 3)
                 stage: 'step2intro',
                 eventCardId: payload.eventId,
                 impactCardId: null, // Not available in step2intro
@@ -470,18 +520,32 @@ export default class Step1Intro extends AbstractStage {
             console.log('  - Previous Approved Proposals:', prevApprovedProposals ? 'Yes (' + prevApprovedProposals.length + ' chars)' : 'No');
             
             // Call the Grok API to generate the story with streaming
-            const result = await generateStory(storyRequest, (chunk) => {
+            const result = await generateStory(storyRequest, async (chunk) => {
                 // Update the output with each chunk as it arrives
                 console.log('🎭 [DEBUG] onChunk called with chunk length:', chunk.length);
                 console.log('🎭 [DEBUG] Chunk content preview:', chunk.substring(0, 100) + '...');
                 
                 if (output) {
-                    output.textContent = chunk;
+                    // Render markdown as HTML using marked.js
+                    if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
+                        output.innerHTML = marked.parse(chunk);
+                    } else {
+                        // Fallback to plain text if marked is not available
+                        output.textContent = chunk;
+                    }
                     // Auto-scroll to bottom to show latest content
                     output.scrollTop = output.scrollHeight;
                     console.log('🎭 [DEBUG] Updated output element');
                 } else {
                     console.error('❌ [DEBUG] Output element not found!');
+                }
+                
+                // Save chunk to database immediately for viewer streaming
+                try {
+                    await saveStory(roundId, 'step2intro', chunk);
+                    console.log('💾 [DEBUG] Chunk saved to database for streaming');
+                } catch (error) {
+                    console.error('❌ [DEBUG] Failed to save chunk:', error);
                 }
             });
             
@@ -725,23 +789,60 @@ export default class Step1Intro extends AbstractStage {
             console.log('🔍 [VIEWER] Received Step1 state:', result);
             
             if (result.success && result.data) {
-                // Check if state changed
-                const stateChanged = JSON.stringify(this.liveState) !== JSON.stringify(result.data);
+                // Separate story from other data to check what changed
+                const { story: newStory, ...newDataWithoutStory } = result.data;
+                const { story: oldStory, ...oldDataWithoutStory } = this.liveState || {};
                 
-                console.log('🔍 [VIEWER] State changed:', stateChanged);
-                console.log('🔍 [VIEWER] Previous state:', this.liveState);
-                console.log('🔍 [VIEWER] New state:', result.data);
+                // Check if cards/participants changed (excluding story)
+                const cardsOrParticipantsChanged = JSON.stringify(oldDataWithoutStory) !== JSON.stringify(newDataWithoutStory);
                 
-                if (stateChanged) {
-                    console.log('🔄 [VIEWER] Step1 state updated, re-rendering...');
+                // Check if story changed
+                const storyChanged = newStory !== oldStory;
+                const storyLength = newStory ? newStory.length : 0;
+                
+                console.log('🔍 [VIEWER] Cards/Participants changed:', cardsOrParticipantsChanged);
+                console.log('🔍 [VIEWER] Story changed:', storyChanged, 'Length:', storyLength, 'Last:', this.lastStoryLength);
+                
+                if (cardsOrParticipantsChanged) {
+                    // Cards or participants changed - do full re-render
+                    console.log('🔄 [VIEWER] Cards/Participants updated, re-rendering...');
                     this.liveState = result.data;
+                    this.lastStoryLength = storyLength;
                     
-                    // Re-render content with new state
                     const contentArea = document.querySelector('.timer-content');
-                    console.log('🔍 [VIEWER] Content area found:', !!contentArea);
                     if (contentArea) {
                         contentArea.innerHTML = this.renderViewerContent();
                         console.log('✅ [VIEWER] Content re-rendered');
+                        
+                        // Only auto-scroll if story exists
+                        if (newStory) {
+                            setTimeout(() => {
+                                contentArea.scrollTop = contentArea.scrollHeight;
+                                console.log('📜 [VIEWER] Auto-scrolled to show story');
+                            }, 100);
+                        }
+                    }
+                } else if (storyChanged && storyLength > this.lastStoryLength) {
+                    // Only story changed and it grew - update story content without full re-render
+                    console.log('📖 [VIEWER] Story streaming update (smooth update, no re-render)');
+                    this.liveState = result.data;
+                    this.lastStoryLength = storyLength;
+                    
+                    const storyContent = document.getElementById('viewer-story-content');
+                    if (storyContent && newStory) {
+                        // Render markdown as HTML
+                        if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
+                            storyContent.innerHTML = marked.parse(newStory);
+                        } else {
+                            storyContent.textContent = newStory;
+                        }
+                        
+                        // Auto-scroll to show new content
+                        const timerContent = document.querySelector('.timer-content');
+                        if (timerContent) {
+                            timerContent.scrollTop = timerContent.scrollHeight;
+                            console.log('📜 [VIEWER] Auto-scrolled to show new story content');
+                        }
                     }
                 }
             }
