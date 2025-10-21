@@ -171,6 +171,22 @@ export async function saveEventCard(roundId, eventCardId) {
 }
 
 // Get all impact cards
+// Get Step1Intro live state (event card + participants) by round number
+export async function getStep1State(roundNumber) {
+    if (shouldUseMockAPI()) {
+        return {
+            success: true,
+            data: {
+                eventCard: null,
+                reporters: [],
+                publics: []
+            }
+        };
+    }
+    
+    return await apiRequest('GET', `/api/step1-state/${roundNumber}`);
+}
+
 export async function getImpactCards() {
     if (shouldUseMockAPI()) {
         // Mock implementation - return mock impact cards

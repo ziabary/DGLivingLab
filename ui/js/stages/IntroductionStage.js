@@ -34,7 +34,8 @@ export default class IntroductionStage extends AbstractStage {
         const btn = document.getElementById('intro-start-btn');
         if (btn) {
             btn.addEventListener('click', () => {
-                this.app.gotoStage(new Step1Intro({ roundIndex: 0 }));
+                // Call onStageComplete to handle flow properly
+                this.app.onStageComplete(this);
             });
         }
     }

@@ -27,8 +27,8 @@ export default class AbstractStage {
     }
 
     titleWithRound() {
-        if (this.roundIndex === null || this.roundIndex === undefined) return this.title;
-        const labels = ['دور اول', 'دور دوم', 'دور سوم'];
+        if (this.roundIndex === null || this.roundIndex === undefined || this.roundIndex === 0) return this.title;
+        const labels = ['', 'دور اول', 'دور دوم', 'دور سوم'];
         const label = labels[this.roundIndex] || '';
         if (!label) return this.title;
         return `${label} - ${this.title} `;

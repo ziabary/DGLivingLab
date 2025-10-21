@@ -136,17 +136,23 @@ class ControlPanelApp {
                 console.log("State restored successfully from database");
             } else {
                 console.log("Failed to restore state, starting fresh");
-                this.gotoStage(new WelcomeStage({ autoStart: false }));
+                await this.gotoStage(new WelcomeStage({ autoStart: false }));
+                // Persist WelcomeStage to database so viewer syncs
+                await this.persistState(true);
             }
         } else {
             console.log("Database is empty, starting fresh from welcome");
-            this.gotoStage(new WelcomeStage({ autoStart: false }));
+            await this.gotoStage(new WelcomeStage({ autoStart: false }));
+            // Persist WelcomeStage to database so viewer syncs
+            await this.persistState(true);
         }
         
         this.isInitialized = true;
     }
     
     getStageClassFromStepName(stepName) {
+        // Map database step names to stage class names
+        // Step names are saved as: stageClass.toLowerCase().replace('stage', '')
         switch (stepName) {
             case 'welcome':
                 return 'WelcomeStage';
@@ -154,18 +160,25 @@ class ControlPanelApp {
             case 'introduction':
                 return 'IntroductionStage';
             case 'step1':
+            case 'step1intro':
                 return 'Step1Intro';
             case 'step2':
+            case 'step2internal':
                 return 'Step2Internal';
             case 'step3':
+            case 'step3intergroups':
                 return 'Step3InterGroups';
             case 'voting':
+            case 'step4voting':
                 return 'Step4Voting';
             case 'result':
+            case 'step5result':
                 return 'Step5Result';
             case 'final':
+            case 'finalresult':
                 return 'FinalResultStage';
             default:
+                console.warn('Unknown step name:', stepName, '- defaulting to WelcomeStage');
                 return 'WelcomeStage';
         }
     }
@@ -173,6 +186,12 @@ class ControlPanelApp {
     async gotoStage(stage, options = {}) {
         const { skipTimerInit = false } = options;
         console.log("gotoStage called:", stage.constructor.name, "isInitialized:", this.isInitialized);
+        
+        // Clean up old stage (stop polling, etc.)
+        if (this.currentStage && typeof this.currentStage.onDestroy === 'function') {
+            console.log("🧹 Cleaning up old stage:", this.currentStage.constructor.name);
+            this.currentStage.onDestroy();
+        }
         
         this.currentStage = stage;
         stage.setApp(this);
@@ -223,7 +242,7 @@ class ControlPanelApp {
         
         // Persist state on stage change
         if (!savedDuringAutoStart) {
-            this.persistState();
+            await this.persistState();
         }
     }
     
@@ -244,46 +263,47 @@ class ControlPanelApp {
         }
     }
     
-    onStageComplete(stage) {
+    async onStageComplete(stage) {
         console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundIndex:", this.roundIndex);
         
         if (stage instanceof IntroductionStage) {
-            this.roundIndex = 0;
-            this.currentRoundId = this.roundIndex + 1;
-            console.log("🔄 Starting round 0, currentRoundId:", this.currentRoundId);
-            this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
+            // Start first round (roundIndex = 1)
+            this.roundIndex = 1;
+            this.currentRoundId = this.roundIndex;
+            console.log("🔄 Starting first round, roundIndex:", this.roundIndex, ", currentRoundId:", this.currentRoundId);
+            await this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
             return;
         }
         
         if (stage instanceof Step3InterGroups) {
             console.log("🗳️ Moving to voting stage");
-            this.gotoStage(new Step4Voting());
+            await this.gotoStage(new Step4Voting());
             return;
         }
         
         if (stage instanceof Step4Voting) {
             console.log("📊 Moving to result stage for round:", this.roundIndex);
-            this.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
+            await this.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
             return;
         }
         
         if (stage instanceof Step5Result) {
-            if (this.roundIndex < 2) {
+            if (this.roundIndex < 3) {
                 console.log("🔄 Current roundIndex:", this.roundIndex, "-> incrementing to:", this.roundIndex + 1);
                 this.roundIndex++;
-                this.currentRoundId = this.roundIndex + 1;
+                this.currentRoundId = this.roundIndex;
                 console.log("✅ New roundIndex:", this.roundIndex, "currentRoundId:", this.currentRoundId);
-                this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
+                await this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
             } else {
                 console.log("🏁 Moving to final result");
-                this.gotoStage(new FinalResultStage());
+                await this.gotoStage(new FinalResultStage());
             }
             return;
         }
         
         if (stage instanceof Step2Internal) {
             console.log("🔄 Moving from Step2 to Step3");
-            this.gotoStage(new Step3InterGroups({ roundIndex: this.roundIndex }));
+            await this.gotoStage(new Step3InterGroups({ roundIndex: this.roundIndex }));
             return;
         }
     }
@@ -329,6 +349,11 @@ class ControlPanelApp {
                 console.warn("Failed to persist state:", result.error);
             } else {
                 console.log("State persisted to database");
+                // Update currentRoundId if server returned a new round ID
+                if (result.data && result.data.id) {
+                    this.currentRoundId = result.data.id;
+                    console.log("✅ Updated currentRoundId to:", this.currentRoundId);
+                }
             }
         } catch (e) {
             console.warn("Persist failed", e);
@@ -347,6 +372,32 @@ class ControlPanelApp {
             if (result.success && result.data) {
                 console.log("Converting API data to frontend state...");
                 const roundsData = result.data;
+                console.log("🔍 [DEBUG] Raw database data:", {
+                    currentStep: roundsData.currentStep,
+                    roundIndex: roundsData.roundIndex,
+                    status: roundsData.status,
+                    durationMinutes: roundsData.durationMinutes
+                });
+                
+                // Calculate timeRemaining correctly based on timer status
+                let timeRemaining = 0;
+                const isPaused = roundsData.status === 'paused';
+                const isRunning = roundsData.status === 'active';
+                
+                if (isPaused && roundsData.actualDurationSeconds) {
+                    // When paused, actualDurationSeconds IS the remaining time (saved at pause)
+                    timeRemaining = roundsData.actualDurationSeconds;
+                    console.log("Paused timer: using saved remaining time:", timeRemaining);
+                } else if (isRunning && roundsData.startedAt && roundsData.actualDurationSeconds) {
+                    // Running: calculate from current time
+                    const endTime = new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000);
+                    timeRemaining = Math.max(0, Math.floor((endTime - Date.now()) / 1000));
+                    console.log("Running timer: calculated remaining time:", timeRemaining);
+                } else if (roundsData.durationMinutes) {
+                    timeRemaining = roundsData.durationMinutes * 60;
+                    console.log("Not started: using duration minutes:", timeRemaining);
+                }
+                
                 state = {
                     stageClass: this.getStageClassFromStepName(roundsData.currentStep),
                     stageOptions: {
@@ -354,10 +405,10 @@ class ControlPanelApp {
                         roundIndex: roundsData.roundIndex
                     },
                     roundIndex: roundsData.roundIndex,
-                    timerEndEpochMs: roundsData.startedAt ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
-                    isTimerRunning: roundsData.status === 'active',
-                    isTimerPaused: roundsData.status === 'paused',
-                    timeRemaining: roundsData.startedAt ? Math.max(0, Math.floor((new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) - Date.now()) / 1000)) : roundsData.actualDurationSeconds
+                    timerEndEpochMs: (isRunning && roundsData.startedAt) ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
+                    isTimerRunning: isRunning,
+                    isTimerPaused: isPaused,
+                    timeRemaining: timeRemaining
                 };
                 console.log("Converted state:", state);
             } else {
@@ -371,6 +422,12 @@ class ControlPanelApp {
             this.currentRoundId = state.roundId || (this.roundIndex + 1);
             this.labId = result.data?.labId || null;
             
+            console.log("🔍 [DEBUG] Creating stage:", {
+                stageClass: state.stageClass,
+                stageOptions: state.stageOptions,
+                appRoundIndex: this.roundIndex
+            });
+            
             let stage = null;
             switch (state.stageClass) {
                 case "WelcomeStage":
@@ -380,7 +437,9 @@ class ControlPanelApp {
                     stage = new IntroductionStage(state.stageOptions || {});
                     break;
                 case "Step1Intro":
+                    console.log("🎯 Creating Step1Intro with options:", state.stageOptions);
                     stage = new Step1Intro(state.stageOptions || {});
+                    console.log("🎯 Created Step1Intro, roundIndex:", stage.roundIndex);
                     break;
                 case "Step2Internal":
                     stage = new Step2Internal(state.stageOptions || {});
@@ -420,7 +479,17 @@ class ControlPanelApp {
                 this.timer.isPaused = true;
                 this.timer.buttonState = "resume";
                 this.timer.updateButton();
+                this.timer.updateDisplay();
+                this.timer.showPausedOverlay(); // Show paused overlay on restore
+            } else if (!state.isTimerRunning && !state.isTimerPaused && typeof state.timeRemaining === "number") {
+                // Timer not started yet
+                console.log("Setting stopped timer with duration:", state.timeRemaining);
+                this.timer.setTime(state.timeRemaining);
+                this.timer.updateDisplay();
             }
+            
+            // Update timer status class after restoration
+            this.updateTimerStatusClass();
             
             this.isRestoring = false;
             return true;

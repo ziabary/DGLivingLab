@@ -7,10 +7,10 @@ const database = require('../utils/database');
 // GET /api/state - Get current application state
 router.get('/', async (req, res) => {
     try {
-        // Get the current active or paused round/step
+        // Get the most recent round/step (any status except 'finished' or 'cancelled')
         const currentRound = await database.get(`
             SELECT * FROM rounds 
-            WHERE status IN ('active', 'paused') 
+            WHERE status IN ('active', 'paused', 'pending') 
             ORDER BY created_at DESC 
             LIMIT 1
         `);
@@ -26,7 +26,7 @@ router.get('/', async (req, res) => {
             return res.json({ 
                 success: true, 
                 data: null,
-                message: 'No active or paused round found'
+                message: 'No active, paused, or pending round found'
             });
         }
         
@@ -40,6 +40,7 @@ router.get('/', async (req, res) => {
         // Build state data from rounds
         const stateData = {
             labId: currentRound.lab_id,
+            roundId: currentRound.id, // Add database round ID
             currentStep: currentRound.step_name,
             currentRoundNumber: currentRound.round_number,
             roundIndex: currentRound.round_number ?? 0,
@@ -53,7 +54,7 @@ router.get('/', async (req, res) => {
             allRounds: allRounds
         };
         
-        console.log("📤 GET /api/state - returning roundIndex:", stateData.roundIndex);
+        console.log("📤 GET /api/state - returning roundId:", stateData.roundId, "roundIndex:", stateData.roundIndex);
         
         res.json({ 
             success: true, 

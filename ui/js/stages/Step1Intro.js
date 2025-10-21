@@ -1,7 +1,7 @@
 import AbstractStage from './AbstractStage.js';
 import showToast from '../toast.js';
 import playSiren from '../siren.js';
-import { getEventCards, generateStory, addParticipants, saveEventCard, saveStory, getPreviousStories, getPreviousApprovedProposals } from '../api.js';
+import { getEventCards, generateStory, addParticipants, saveEventCard, saveStory, getPreviousStories, getPreviousApprovedProposals, getStep1State } from '../api.js';
 
 export default class Step1Intro extends AbstractStage {
     constructor({ roundIndex = 0 } = {}) {
@@ -9,9 +9,18 @@ export default class Step1Intro extends AbstractStage {
         this.events = [];
         this.selectedEventId = null;
         this.storyText = '';
+        this.liveState = null; // For viewer mode
+        this.pollInterval = null; // For polling live state in viewer mode
     }
 
     renderContent() {
+        // Check if we're in viewer mode
+        const isViewerMode = this.app?.isViewerMode || false;
+        
+        if (isViewerMode) {
+            return this.renderViewerContent();
+        }
+        
         return `
         <style>
         #event-card-select{
@@ -19,7 +28,7 @@ export default class Step1Intro extends AbstractStage {
         }
         </style>
             <div class="content-section">
-                <div class="${this.roundIndex === 0 ? 'hidden' : ''}">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>
+                <div class="${this.roundIndex === 1 ? 'hidden' : ''}">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>
                 <div id="pre-story-content">
                 <div class="form-section">
                     <label class="form-label">نتیجه قرعه‌کشی کارت واقعه:</label>
@@ -31,18 +40,18 @@ export default class Step1Intro extends AbstractStage {
                 <div class="form-section">
                     <label class="form-label">اسامی خبرنگاران:</label>
                     <div class="form-group form-group--row">
-                        <input type="text" class="form-input" id="reporter-1" placeholder="نام خبرنگار ۱">
-                        <input type="text" class="form-input" id="reporter-2" placeholder="نام خبرنگار ۲">
-                        <input type="text" class="form-input" id="reporter-3" placeholder="نام خبرنگار ۳">
+                        <input type="text" class="form-input reporter-input" id="reporter-1" placeholder="نام خبرنگار ۱">
+                        <input type="text" class="form-input reporter-input" id="reporter-2" placeholder="نام خبرنگار ۲">
+                        <input type="text" class="form-input reporter-input" id="reporter-3" placeholder="نام خبرنگار ۳">
                     </div>
                 </div>
 
                 <div class="form-section">
                     <label class="form-label">اسامی نمایندگان افکار عمومی:</label>
                     <div class="form-group form-group--row">
-                        <input type="text" class="form-input" id="public-1" placeholder="نام نماینده ۱">
-                        <input type="text" class="form-input" id="public-2" placeholder="نام نماینده ۲">
-                        <input type="text" class="form-input" id="public-3" placeholder="نام نماینده ۳">
+                        <input type="text" class="form-input public-input" id="public-1" placeholder="نام نماینده ۱">
+                        <input type="text" class="form-input public-input" id="public-2" placeholder="نام نماینده ۲">
+                        <input type="text" class="form-input public-input" id="public-3" placeholder="نام نماینده ۳">
                     </div>
                 </div>
                 </div>
@@ -64,19 +73,206 @@ export default class Step1Intro extends AbstractStage {
             </div>
         `;
     }
+    
+    renderViewerContent() {
+        const eventCard = this.liveState?.eventCard;
+        const reporters = this.liveState?.reporters || [];
+        const publics = this.liveState?.publics || [];
+        
+        return `
+        <style>
+        .viewer-step1 {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            padding: 2rem;
+        }
+        .role-rotation-text {
+            font-size: 1.8rem;
+            text-align: center;
+            color: #f39c12;
+            margin-bottom: 2rem;
+            padding: 1rem;
+            background: rgba(243, 156, 18, 0.1);
+            border-radius: 0.5rem;
+        }
+        .three-columns {
+            display: flex;
+            gap: 2rem;
+            flex-wrap: wrap;
+        }
+        .viewer-card {
+            flex: 1;
+            min-width: 300px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            padding: 2rem;
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+        }
+        .card-title {
+            font-size: 1.8rem;
+            font-weight: bold;
+            margin-bottom: 1.5rem;
+            color: #f39c12;
+            text-align: center;
+        }
+        .card-text {
+            font-size: 1.4rem;
+            line-height: 1.6;
+            text-align: center;
+            margin-bottom: 1.5rem;
+            flex: 1;
+            color: #fff;
+        }
+        .card-scores {
+            display: flex;
+            justify-content: space-around;
+            gap: 1rem;
+            margin-top: auto;
+        }
+        .score-item {
+            text-align: center;
+            flex: 1;
+        }
+        .score-label {
+            font-size: 1.2rem;
+            color: #bdc3c7;
+            margin-bottom: 0.5rem;
+        }
+        .score-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #27ae60;
+        }
+        .participant-group {
+            flex: 1;
+            min-width: 250px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            backdrop-filter: blur(10px);
+        }
+        .participant-title {
+            font-size: 1.8rem;
+            font-weight: bold;
+            margin-bottom: 1rem;
+            color: #3498db;
+            text-align: center;
+        }
+        .participant-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+        }
+        .participant-name {
+            font-size: 1.5rem;
+            padding: 0.8rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem;
+            text-align: center;
+            color: #fff;
+        }
+        .empty-state {
+            font-size: 1.5rem;
+            color: #95a5a6;
+            text-align: center;
+            padding: 2rem;
+        }
+        </style>
+        <div class="viewer-step1">
+            ${this.roundIndex >= 2 ? '<div class="role-rotation-text">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>' : ''}
+            
+            <div class="three-columns">
+                ${eventCard ? `
+                <div class="viewer-card">
+                    <div class="card-title">🎴 کارت واقعه: ${eventCard.id}</div>
+                    <div class="card-text">${eventCard.text || 'متن کارت'}</div>
+                    <div class="card-scores">
+                        <div class="score-item">
+                            <div class="score-label">نوآوری و<br>  توسعه </div>
+                            <div class="score-value" dir=ltr>${eventCard.impact_innovation || 0}</div>
+                        </div>
+                        <div class="score-item">
+                            <div class="score-label">عدالت و <br/>حریم خصوصی</div>
+                            <div class="score-value" dir=ltr>${eventCard.impact_justice || 0}</div>
+                        </div>
+                        <div class="score-item">
+                            <div class="score-label">پایداری و<br/> امنیت ملی</div>
+                            <div class="score-value" dir=ltr>${eventCard.impact_sustainability || 0}</div>
+                        </div>
+                    </div>
+                </div>
+                ` : '<div class="viewer-card"><div class="empty-state">در انتظار انتخاب کارت واقعه...</div></div>'}
+                
+                <div class="participant-group">
+                    <div class="participant-title">👥 خبرنگاران</div>
+                    <div class="participant-list">
+                        ${reporters.length > 0 ? reporters.map(name => `
+                            <div class="participant-name">${name}</div>
+                        `).join('') : '<div class="empty-state">در انتظار اسامی...</div>'}
+                    </div>
+                </div>
+                
+                <div class="participant-group">
+                    <div class="participant-title">🗣️ نمایندگان افکار عمومی</div>
+                    <div class="participant-list">
+                        ${publics.length > 0 ? publics.map(name => `
+                            <div class="participant-name">${name}</div>
+                        `).join('') : '<div class="empty-state">در انتظار اسامی...</div>'}
+                    </div>
+                </div>
+            </div>
+        </div>
+        `;
+    }
 
     bindEvents() {
         console.log('🔍 [DEBUG] Step1Intro bindEvents called');
         
+        // Check if viewer mode
+        const isViewerMode = this.app?.isViewerMode || false;
+        
+        if (isViewerMode) {
+            // Viewer mode: start polling for live state
+            this.startPolling();
+            return;
+        }
+        
+        // Control panel mode: load event cards and set up handlers
         // Load event cards from API
         this.loadEventCards().then(() => this.populateSelect());
 
         const selectEl = document.getElementById('event-card-select');
         if (selectEl) {
-            selectEl.addEventListener('change', () => {
+            selectEl.addEventListener('change', async () => {
                 this.selectedEventId = selectEl.value ? parseInt(selectEl.value, 10) : null;
                 const evt = this.events.find(e => e.id === this.selectedEventId);
+                
+                // Auto-save selected card
+                if (this.selectedEventId) {
+                    const roundId = this.app?.currentRoundId || 1;
+                    await saveEventCard(roundId, this.selectedEventId);
+                    console.log('✅ Event card auto-saved:', this.selectedEventId);
+                }
             });
+        }
+        
+        // Add onBlur handlers for reporter inputs
+        for (let i = 1; i <= 3; i++) {
+            const input = document.getElementById(`reporter-${i}`);
+            if (input) {
+                input.addEventListener('blur', () => this.autoSaveParticipants());
+            }
+        }
+        
+        // Add onBlur handlers for public inputs
+        for (let i = 1; i <= 3; i++) {
+            const input = document.getElementById(`public-${i}`);
+            if (input) {
+                input.addEventListener('blur', () => this.autoSaveParticipants());
+            }
         }
 
         // Skip story button
@@ -467,6 +663,96 @@ export default class Step1Intro extends AbstractStage {
     onTimerComplete() {
         playSiren();
         // Do NOT call super.onTimerComplete(); stay on this stage
+    }
+    
+    // Auto-save participants when inputs change
+    async autoSaveParticipants() {
+        try {
+            const reporters = [
+                document.getElementById('reporter-1')?.value?.trim() || '',
+                document.getElementById('reporter-2')?.value?.trim() || '',
+                document.getElementById('reporter-3')?.value?.trim() || '',
+            ];
+            
+            const publics = [
+                document.getElementById('public-1')?.value?.trim() || '',
+                document.getElementById('public-2')?.value?.trim() || '',
+                document.getElementById('public-3')?.value?.trim() || '',
+            ];
+            
+            // Only save if at least one field is not empty
+            if (reporters.some(r => r) || publics.some(p => p)) {
+                const roundId = this.app?.currentRoundId || 1;
+                const result = await addParticipants(roundId, reporters, publics);
+                if (result.success) {
+                    console.log('✅ Participants auto-saved');
+                }
+            }
+        } catch (error) {
+            console.error('❌ Error auto-saving participants:', error);
+        }
+    }
+    
+    // Start polling for live state (viewer mode)
+    startPolling() {
+        // Initial fetch
+        this.fetchLiveState();
+        
+        // Poll every 2 seconds
+        this.pollInterval = setInterval(() => {
+            this.fetchLiveState();
+        }, 2000);
+        
+        console.log('✅ Started polling Step1 live state');
+    }
+    
+    // Stop polling
+    stopPolling() {
+        if (this.pollInterval) {
+            clearInterval(this.pollInterval);
+            this.pollInterval = null;
+            console.log('🛑 Stopped polling Step1 live state');
+        }
+    }
+    
+    // Fetch live state from server
+    async fetchLiveState() {
+        try {
+            const roundNumber = this.roundIndex || 1;
+            console.log('🔍 [VIEWER] Fetching Step1 state for roundNumber:', roundNumber);
+            const result = await getStep1State(roundNumber);
+            
+            console.log('🔍 [VIEWER] Received Step1 state:', result);
+            
+            if (result.success && result.data) {
+                // Check if state changed
+                const stateChanged = JSON.stringify(this.liveState) !== JSON.stringify(result.data);
+                
+                console.log('🔍 [VIEWER] State changed:', stateChanged);
+                console.log('🔍 [VIEWER] Previous state:', this.liveState);
+                console.log('🔍 [VIEWER] New state:', result.data);
+                
+                if (stateChanged) {
+                    console.log('🔄 [VIEWER] Step1 state updated, re-rendering...');
+                    this.liveState = result.data;
+                    
+                    // Re-render content with new state
+                    const contentArea = document.querySelector('.timer-content');
+                    console.log('🔍 [VIEWER] Content area found:', !!contentArea);
+                    if (contentArea) {
+                        contentArea.innerHTML = this.renderViewerContent();
+                        console.log('✅ [VIEWER] Content re-rendered');
+                    }
+                }
+            }
+        } catch (error) {
+            console.error('❌ [VIEWER] Error fetching Step1 live state:', error);
+        }
+    }
+    
+    // Clean up when leaving the stage
+    onDestroy() {
+        this.stopPolling();
     }
 }
 

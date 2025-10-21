@@ -27,13 +27,19 @@ export default class WelcomeStage extends AbstractStage {
                 z-index: 1001;
                 ${!showButton ? 'display: none;' : ''}
             }
+            /* Hide timer-left on WelcomeStage */
+            .timer-left {
+                display: none !important;
+            }
+            /* Make timer-right full-width when timer-left is hidden */
+            .timer-right {
+                flex: 1 1 100% !important;
+            }
             </style>
             <div class="intro-content">
-                <h2>اقدامات</h2>
-                <ul>
-                <li>توضیح روش اجرای آزمایشگاه</li>
-                <li>گروه‌بندی و تعیین اعضای هر گروه</li>
-                </ul>
+                <p style="text-align: justify; font-weight: 500;">
+                آزمایشگاه‌های زنده (Living Labs)، به عنوان یکی از نوآورانه‌ترین روش‌های ارزیابی و حل مسائل پیچیده، در سال‌های اخیر مورد استقبال مراکز تحقیقاتی و سیاست‌گذاری قرار گرفته‌اند. در آزمایشگاه زنده تنظیم‌گری بازارگاه داده، شرکت‌کنندگان، در موقعیت‌های حساس تصمیم‌گیری قرار می‌گیرند تا چالش‌های تعادل میان نوآوری، حریم خصوصی و امنیت را در این اکوسیستم پیچیده تجربه کنند. 
+                </p>
             </div>
             ${showButton ? '<div style="text-align: left;"><button id="welcome-start-btn" class="btn welcome-start-btn">شروع آزمایشگاه زنده تنظیم‌گری داده‌ها</button></div>' : ''}
         `;

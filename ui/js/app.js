@@ -78,7 +78,8 @@ export class App {
   }
 
   getStageClassFromStepName(stepName) {
-    // Convert step names from rounds table to stage class names
+    // Map database step names to stage class names
+    // Step names are saved as: stageClass.toLowerCase().replace('stage', '')
     switch (stepName) {
       case 'welcome':
         return 'WelcomeStage';
@@ -86,18 +87,25 @@ export class App {
       case 'introduction':
         return 'IntroductionStage';
       case 'step1':
+      case 'step1intro':
         return 'Step1Intro';
       case 'step2':
+      case 'step2internal':
         return 'Step2Internal';
       case 'step3':
+      case 'step3intergroups':
         return 'Step3InterGroups';
       case 'voting':
+      case 'step4voting':
         return 'Step4Voting';
       case 'result':
+      case 'step5result':
         return 'Step5Result';
       case 'final':
+      case 'finalresult':
         return 'FinalResultStage';
       default:
+        console.warn('Unknown step name:', stepName, '- defaulting to WelcomeStage');
         return 'WelcomeStage';
     }
   }
@@ -197,6 +205,13 @@ export class App {
     
     // Ensure siren is stopped on stage enter
     try { stopSiren(); } catch (_) {}
+    
+    // Clean up old stage (stop polling, etc.)
+    if (this.currentStage && typeof this.currentStage.onDestroy === 'function') {
+      console.log("🧹 Cleaning up old stage:", this.currentStage.constructor.name);
+      this.currentStage.onDestroy();
+    }
+    
     this.currentStage = stage;
     stage.setApp(this);
     
@@ -286,9 +301,10 @@ export class App {
     console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundIndex:", this.roundIndex);
     
     if (stage instanceof IntroductionStage) {
-      this.roundIndex = 0;
-      this.currentRoundId = this.roundIndex + 1;
-      console.log("🔄 Starting round 0, currentRoundId:", this.currentRoundId);
+      // Start first round (roundIndex = 1)
+      this.roundIndex = 1;
+      this.currentRoundId = this.roundIndex;
+      console.log("🔄 Starting first round, roundIndex:", this.roundIndex, ", currentRoundId:", this.currentRoundId);
       this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
       return;
     }
@@ -309,10 +325,10 @@ export class App {
 
     if (stage instanceof Step5Result) {
       // Move to next step round or final
-      if (this.roundIndex < 2) {
+      if (this.roundIndex < 3) {
         console.log("🔄 Current roundIndex:", this.roundIndex, "-> incrementing to:", this.roundIndex + 1);
         this.roundIndex++;
-        this.currentRoundId = this.roundIndex + 1;
+        this.currentRoundId = this.roundIndex;
         console.log("✅ New roundIndex:", this.roundIndex, "currentRoundId:", this.currentRoundId);
         this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
       } else {
@@ -340,8 +356,18 @@ export class App {
     this.pollInterval = setInterval(async () => {
       try {
         const result = await getApplicationState();
-        if (result.success && result.data) {
-          await this.syncStateFromServer(result.data);
+        if (result.success) {
+          if (result.data) {
+            await this.syncStateFromServer(result.data);
+          } else {
+            // Server has no active rounds - reset to WelcomeStage
+            console.log("🔄 [VIEWER] No active rounds on server - resetting to WelcomeStage");
+            this.roundIndex = 0;
+            this.currentRoundId = null;
+            if (this.currentStage && !(this.currentStage instanceof WelcomeStage)) {
+              await this.gotoStage(new WelcomeStage({ autoStart: false }));
+            }
+          }
         }
       } catch (error) {
         console.warn("State polling error:", error);
@@ -358,6 +384,20 @@ export class App {
   
   async syncStateFromServer(serverState) {
     try {
+      // Always update roundIndex and currentRoundId from server
+      if (serverState.roundIndex !== undefined) {
+        this.roundIndex = serverState.roundIndex ?? 0;
+      }
+      if (serverState.roundId !== undefined) {
+        this.currentRoundId = serverState.roundId;
+        console.log("🔄 [VIEWER] Updated currentRoundId from server:", this.currentRoundId, "roundIndex:", this.roundIndex);
+      }
+      
+      // Also update current stage's roundIndex if it exists
+      if (this.currentStage && this.currentStage.roundIndex !== undefined) {
+        this.currentStage.roundIndex = this.roundIndex;
+      }
+      
       // Check if state has meaningfully changed
       const currentStateKey = this.currentStage ? this.currentStage.constructor.name : null;
       const serverStageClass = this.getStageClassFromStepName(serverState.currentStep);
@@ -622,8 +662,27 @@ export class App {
       
       if (result.success && result.data) {
         console.log("Converting API data to frontend state...");
-        // Convert rounds table data back to frontend state format
         const roundsData = result.data;
+        
+        // Calculate timeRemaining correctly based on timer status
+        let timeRemaining = 0;
+        const isPaused = roundsData.status === 'paused';
+        const isRunning = roundsData.status === 'active';
+        
+        if (isPaused && roundsData.actualDurationSeconds) {
+          // When paused, actualDurationSeconds IS the remaining time (saved at pause)
+          timeRemaining = roundsData.actualDurationSeconds;
+          console.log("Paused timer: using saved remaining time:", timeRemaining);
+        } else if (isRunning && roundsData.startedAt && roundsData.actualDurationSeconds) {
+          // Running: calculate from current time
+          const endTime = new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000);
+          timeRemaining = Math.max(0, Math.floor((endTime - Date.now()) / 1000));
+          console.log("Running timer: calculated remaining time:", timeRemaining);
+        } else if (roundsData.durationMinutes) {
+          timeRemaining = roundsData.durationMinutes * 60;
+          console.log("Not started: using duration minutes:", timeRemaining);
+        }
+        
         state = {
           stageClass: this.getStageClassFromStepName(roundsData.currentStep),
           stageOptions: {
@@ -631,10 +690,10 @@ export class App {
             roundIndex: roundsData.roundIndex
           },
           roundIndex: roundsData.roundIndex,
-          timerEndEpochMs: roundsData.startedAt ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
-          isTimerRunning: roundsData.status === 'active',
-          isTimerPaused: roundsData.status === 'paused',
-          timeRemaining: roundsData.startedAt ? Math.max(0, Math.floor((new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) - Date.now()) / 1000)) : roundsData.actualDurationSeconds
+          timerEndEpochMs: (isRunning && roundsData.startedAt) ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
+          isTimerRunning: isRunning,
+          isTimerPaused: isPaused,
+          timeRemaining: timeRemaining
         };
         console.log("Converted state:", state);
       } else {
@@ -646,8 +705,15 @@ export class App {
       if (!state) return false;
       
       this.roundIndex = state.roundIndex ?? 0;
-      this.currentRoundId = state.roundId || (this.roundIndex + 1); // Set currentRoundId from state or calculate from roundIndex
+      this.currentRoundId = result.data?.roundId || null; // Get roundId from API response
       this.labId = result.data?.labId || null; // Set lab ID from API response
+      
+      console.log("🔍 [VIEWER] restoreState updated:", {
+        roundIndex: this.roundIndex,
+        currentRoundId: this.currentRoundId,
+        stateRoundId: state.roundId,
+        labId: this.labId
+      });
 
       // Recreate stage from class name
       let stage = null;

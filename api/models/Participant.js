@@ -5,9 +5,12 @@ class Participant extends BaseModel {
         super('round_participants');
     }
 
-    // Add participants for a round
+    // Add participants for a round (replaces existing)
     async addParticipants(roundId, reporters, publics) {
         try {
+            // Delete existing participants for this round first
+            await this.deleteByRoundId(roundId);
+            
             const participants = [];
             
             // Add reporters
