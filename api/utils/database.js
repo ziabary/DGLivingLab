@@ -107,6 +107,66 @@ class Database {
                 effect_json TEXT, -- JSON string for flexible effects
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )`,
+            
+            // Round event actions table (for civil protests, strikes, etc.)
+            `CREATE TABLE IF NOT EXISTS round_event_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                event_type TEXT NOT NULL, -- 'civil', 'support', 'strike'
+                proposal_id INTEGER NOT NULL,
+                decision TEXT, -- 'approved' or 'rejected' (for civil protests)
+                votes INTEGER, -- vote count (for support/strike events)
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                FOREIGN KEY (proposal_id) REFERENCES proposals(id),
+                UNIQUE(round_id, event_type)
+            )`,
+            
+            // Stories table (for generated stories at each round)
+            `CREATE TABLE IF NOT EXISTS round_stories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                stage TEXT NOT NULL, -- 'step2intro' or 'step5result'
+                story_text TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                UNIQUE(round_id, stage)
+            )`,
+            
+            // News table for reporters
+            `CREATE TABLE IF NOT EXISTS news (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                reporter_name TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE
+            )`,
+
+            // Round participants table (reporters and civil society members)
+            `CREATE TABLE IF NOT EXISTS round_participants (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL, -- 'reporter' or 'public'
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE
+            )`,
+
+            // Player profiles table (for 30 participants with subgroup assignments)
+            `CREATE TABLE IF NOT EXISTS player_profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                player_number INTEGER NOT NULL, -- 1 to 30
+                name TEXT NOT NULL,
+                subgroup_id INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                FOREIGN KEY (subgroup_id) REFERENCES subgroups(id),
+                UNIQUE(round_id, player_number)
+            )`,
 
             // Users table
             `CREATE TABLE IF NOT EXISTS users (
@@ -202,6 +262,29 @@ class Database {
                 FOREIGN KEY (society_event_id) REFERENCES society_events(id) ON DELETE CASCADE
             )`,
 
+            // Round suggestions table (proposals selected for voting in Step3)
+            `CREATE TABLE IF NOT EXISTS round_suggestions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                proposal_id INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                FOREIGN KEY (proposal_id) REFERENCES proposals(id) ON DELETE CASCADE,
+                UNIQUE(round_id, proposal_id)
+            )`,
+
+            // Round final scores table (calculated scores for each group at the end of each round)
+            `CREATE TABLE IF NOT EXISTS round_final_scores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                group_name TEXT NOT NULL,
+                final_score INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                UNIQUE(round_id, group_name)
+            )`,
+
             // Round voting results table (aggregated votes)
             `CREATE TABLE IF NOT EXISTS round_voting_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,6 +293,9 @@ class Database {
                 votes_for INTEGER NOT NULL DEFAULT 0, -- OK votes
                 votes_against INTEGER NOT NULL DEFAULT 0, -- No votes
                 votes_abstain INTEGER NOT NULL DEFAULT 0, -- Absent votes
+                total_voters INTEGER NOT NULL DEFAULT 0,
+                approved INTEGER NOT NULL DEFAULT 0, -- 1 if approved (votes_for > 50%), 0 otherwise
+                approval_rate REAL NOT NULL DEFAULT 0, -- percentage of votes_for
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
@@ -303,36 +389,36 @@ class Database {
                 { group_id: 3, name: 'انجمن‌ها و فعالان مدنی', abstract_name: 'سلامت' , motivation: 'انه', red_lines: 'شهروندی', tasks: 'ایح' },
             ],
             proposals: [
-                {short:'الزام به رضایت آگاهانه پویا',text:"", score_innovation:-3, score_justice:8, score_sustainability:5},
-                {short:'ایجاد سکوی ملی تبادل داده',text:"", score_innovation:7, score_justice:6, score_sustainability:4},
-                {short:'حق فراموش‌شدن',text:"", score_innovation:-4, score_justice:9, score_sustainability:-2},
-                {short:'تخصیص بودجه ه.م. مولد',text:"", score_innovation:9, score_justice:2, score_sustainability:5},
-                {short:'جریمه نقض مالکیت محتوا',text:"", score_innovation:-2, score_justice:7, score_sustainability:3},
-                {short:'الزام به ممیزی دوره‌ای',text:"", score_innovation:1, score_justice:8, score_sustainability:6},
-                {short:'ایجاد مرکز ملی مدیریت داده',text:"", score_innovation:7, score_justice:3, score_sustainability:6},
-                {short:'تسهیل تبادل داده همراه',text:"", score_innovation:5, score_justice:-6, score_sustainability:-3},
-                {short:'تصویب قانون اخلاق داده',text:"", score_innovation:-5, score_justice:10, score_sustainability:8},
-                {short:'ایجاد کارگروه مشترک', text:"", score_innovation:4, score_justice:4, score_sustainability:4},
-                {short:'الزام به گزارش شفافیت', text:"", score_innovation:1, score_justice:7, score_sustainability:5},
-                {short:'تخصیص یارانه انطباق قوانین', text:"", score_innovation:3, score_justice:4, score_sustainability:2},
-                {short:'ایجاد سند ملی پژوهش', text:"", score_innovation:6, score_justice:1, score_sustainability:3},
-                {short:'مقررات سخت‌گیرانه پزشکی', text:"", score_innovation:-2, score_justice:9, score_sustainability:6},
-                {short:'پروتوکول امنیتی مشترک ', text:"", score_innovation:3, score_justice:5, score_sustainability:9},
-                {short:'الزام به رمزنگاری کوانتومی', text:"", score_innovation:2, score_justice:6, score_sustainability:10},
-                {short:'صندوق حمایت از استارتاپ‌ها', text:"", score_innovation:6, score_justice:5, score_sustainability:3},
-                {short:'قانون مالکیت داده‌های مشارکتی', text:"", score_innovation:4, score_justice:7, score_sustainability:2},
-                {short:'توسعه استاندادرهای بین المللی', text:"", score_innovation:7, score_justice:3, score_sustainability:6},
-                {short:'الزام به ناشناس‌سازی پیشرفته', text:"", score_innovation:-3, score_justice:9, score_sustainability:7},
-                {short:'ایجاد سکوی شکایات کاربران', text:"", score_innovation:1, score_justice:8, score_sustainability:4},
-                {short:'تدوین قانون برای داده‌های IoT', text:"", score_innovation:5, score_justice:4, score_sustainability:6},
-                {short:'آموزش عمومی سواد داده', text:"", score_innovation:3, score_justice:6, score_sustainability:4},
-                {short:'محدودیت تبادل داده کودکان', text:"", score_innovation:-4, score_justice:10, score_sustainability:5},
-                {short:'مرجع مستقل نظارت داده', text:"", score_innovation:2, score_justice:7, score_sustainability:8},
-                {short:'سکوی داده‌های زیست محیطی', text:"", score_innovation:6, score_justice:4, score_sustainability:5},
-                {short:'الزام به تست‌های امنیتی سالانه', text:"", score_innovation:1, score_justice:5, score_sustainability:9},
-                {short:'برنامه حمایت از نوآوری بومی', text:"", score_innovation:8, score_justice:2, score_sustainability:4},
-                {short:'شفافیت الگوریتم‌های توصیه‌گر', text:"", score_innovation:2, score_justice:8, score_sustainability:5},
-                {short:'تدوین اخلاق هوش مصنوعی', text:"", score_innovation:-3, score_justice:9, score_sustainability:7},
+                {short:'الزام به رضایت آگاهانه پویا',text:"الزام سکوها به مکانیزم «رضایت آگاهانه پویا» برای داده‌های شخصی", score_innovation:-3, score_justice:8, score_sustainability:5},
+                {short:'ایجاد سکوی ملی تبادل داده',text:"ایجاد «سکوی ملی تبادل داده‌های عمومی» برای دسترسی آزاد و شفاف", score_innovation:7, score_justice:6, score_sustainability:4},
+                {short:'حق فراموش‌شدن',text:"تصویب قانون «حق فراموش شدن» در بازارگاه داده (با چالش‌های فنی و حقوقی)", score_innovation:-4, score_justice:9, score_sustainability:-2},
+                {short:'تخصیص بودجه ه.م. مولد',text:"تخصیص بودجه کلان برای توسعه «هوش مصنوعی مولد بومی» با شرط اشتراک عمومی مدل‌ها", score_innovation:9, score_justice:2, score_sustainability:5},
+                {short:'جریمه نقض مالکیت محتوا',text:"وضع جریمه‌های سنگین برای نقض «مالکیت محتوای تولیدشده توسط کاربر»", score_innovation:-2, score_justice:7, score_sustainability:3},
+                {short:'الزام به ممیزی دوره‌ای',text:"الزامی شدن «ممیزی دوره‌ای الگوریتم‌های هوش مصنوعی» در بازارگاه داده", score_innovation:1, score_justice:8, score_sustainability:6},
+                {short:'ایجاد مرکز ملی مدیریت داده',text:"ایجاد «مرکز ملی مدیریت داده‌های صنعتی» با استانداردهای یکپارچه تبادل", score_innovation:7, score_justice:3, score_sustainability:6},
+                {short:'تسهیل تبادل داده همراه',text:"تسهیل تبادل «فراداده‌های تلفن همراه» (به صورت ناشناس) برای تحلیل ترافیک شهری", score_innovation:5, score_justice:-6, score_sustainability:-3},
+                {short:'تصویب قانون اخلاق داده',text:"تصویب قانون «اخلاق داده» با تمرکز بر داده‌های عصبی و زیست‌سنجی", score_innovation:-5, score_justice:10, score_sustainability:8},
+                {short:'ایجاد کارگروه مشترک', text:"ایجاد «کارگروه مشترک حاکمیت-صنعت-دانشگاه» برای توسعه بازارگاه داده", score_innovation:4, score_justice:4, score_sustainability:4},
+                {short:'الزام به گزارش شفافیت', text:"الزام به ارائه گزارش شفافیت سالانه توسط سکوها در مورد استفاده از داده‌ها", score_innovation:1, score_justice:7, score_sustainability:5},
+                {short:'تخصیص یارانه انطباق قوانین', text:"تخصیص یارانه به شرکت‌های کوچک برای انطباق با قوانین جدید حریم خصوصی", score_innovation:3, score_justice:4, score_sustainability:2},
+                {short:'ایجاد سند ملی پژوهش', text:"ایجاد «سند ملی اولویت‌های پژوهشی داده» با تأکید بر هوش مصنوعی بومی", score_innovation:6, score_justice:1, score_sustainability:3},
+                {short:'مقررات سخت‌گیرانه پزشکی', text:"وضع مقررات سخت‌گیرانه بر «استفاده از داده‌های پزشکی ناشناس‌سازی شده» برای بازاریابی", score_innovation:-2, score_justice:9, score_sustainability:6},
+                {short:'پروتوکول امنیتی مشترک ', text:"تدوین «پروتکل امنیتی مشترک برای تبادل داده‌های مالی» در بازارگاه بین‌بانکی", score_innovation:3, score_justice:5, score_sustainability:9},
+                {short:'الزام به رمزنگاری کوانتومی', text:"الزام به استفاده از «فناوری رمزنگاری کوانتومی» برای تبادل داده‌های حساس", score_innovation:2, score_justice:6, score_sustainability:10},
+                {short:'صندوق حمایت از استارتاپ‌ها', text:"ایجاد «صندوق حمایت از استارتاپ‌های داده‌محور» با تمرکز بر مناطق محروم", score_innovation:6, score_justice:5, score_sustainability:3},
+                {short:'قانون مالکیت داده‌های مشارکتی', text:"وضع قانون «مالکیت داده‌های مشارکتی» برای پروژه‌های تحقیقاتی دانشگاهی", score_innovation:4, score_justice:7, score_sustainability:2},
+                {short:'توسعه استاندادرهای بین المللی', text:"توسعه «استانداردهای بین‌المللی تبادل داده» با همکاری شرکای منطقه‌ای", score_innovation:7, score_justice:3, score_sustainability:6},
+                {short:'الزام به ناشناس‌سازی پیشرفته', text:"الزام به «ناشناس‌سازی پیشرفته داده‌ها» قبل از تبادل در بازارگاه", score_innovation:-3, score_justice:9, score_sustainability:7},
+                {short:'ایجاد سکوی شکایات کاربران', text:"ایجاد «سکو شکایات کاربران» برای گزارش نقض حریم خصوصی", score_innovation:1, score_justice:8, score_sustainability:4},
+                {short:'تدوین قانون برای داده‌های IoT', text:"تدوین «چارچوب قانونی برای داده‌های تولیدشده توسط IoT»", score_innovation:5, score_justice:4, score_sustainability:6},
+                {short:'آموزش عمومی سواد داده', text:"تخصیص بودجه برای «آموزش عمومی سواد داده» در سطح ملی", score_innovation:3, score_justice:6, score_sustainability:4},
+                {short:'محدودیت تبادل داده کودکان', text:"وضع محدودیت بر «تبادل داده‌های کودکان» در سکوهای دیجیتال", score_innovation:-4, score_justice:10, score_sustainability:5},
+                {short:'مرجع مستقل نظارت داده', text:"ایجاد «مرجع مستقل نظارت بر داده» برای بررسی تخلفات بازارگاه", score_innovation:2, score_justice:7, score_sustainability:8},
+                {short:'سکوی داده‌های زیست محیطی', text:"توسعه «سکو داده‌های زیست‌محیطی» برای مدیریت منابع طبیعی", score_innovation:6, score_justice:4, score_sustainability:5},
+                {short:'الزام به تست‌های امنیتی سالانه', text:"الزام به «تست‌های امنیتی سالانه» برای زیرساخت‌های بازارگاه داده", score_innovation:1, score_justice:5, score_sustainability:9},
+                {short:'برنامه حمایت از نوآوری بومی', text:"ایجاد «برنامه حمایت از نوآوری‌های بومی در تحلیل داده»", score_innovation:8, score_justice:2, score_sustainability:4},
+                {short:'شفافیت الگوریتم‌های توصیه‌گر', text:"وضع قانون «شفافیت الگوریتم‌های توصیه‌گر» در سکوهای دیجیتال", score_innovation:2, score_justice:8, score_sustainability:5},
+                {short:'تدوین اخلاق هوش مصنوعی', text:"تدوین «استانداردهای اخلاقی برای داده‌های هوش مصنوعی مولد»", score_innovation:-3, score_justice:9, score_sustainability:7},
                 
             ],
             subgroup_proposal_satisfactions: [

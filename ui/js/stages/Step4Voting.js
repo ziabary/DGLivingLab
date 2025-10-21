@@ -1,5 +1,5 @@
 import AbstractStage from "./AbstractStage.js";
-import { getSuggestions } from "../api.js";
+import { getSuggestions, saveVotingResults } from "../api.js";
 import showToast from "../toast.js";
 import playSiren from '../siren.js';
 
@@ -23,10 +23,17 @@ export default class Step4Voting extends AbstractStage {
          `;
    }
 
-   bindEvents() {
+   async bindEvents() {
      const container = document.getElementById("voting-cards");
      const btn = document.getElementById("submit-votes");
-     const res = getSuggestions();
+     
+     // Get roundId and load suggestions from database
+     const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+     console.log('🔍 [DEBUG] Loading suggestions for round:', roundId);
+     
+     const res = await getSuggestions(roundId);
+     console.log('🔍 [DEBUG] Suggestions result:', res);
+     
      const suggestions = res && res.success ? res.suggestions : [];
      if (container) {
        container.innerHTML = suggestions.map((s) => this.renderCard(s)).join("");
@@ -37,26 +44,54 @@ export default class Step4Voting extends AbstractStage {
        this.addVoteListeners();
      }
     if (btn) {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         // Validate each card has at least one vote
         const cards = Array.from(document.querySelectorAll(".voting-card"));
+        const votingData = [];
+        
         for (const card of cards) {
           const yes = Number(card.querySelector(".vote.yes")?.value || "0");
           const abstain = Number(
             card.querySelector(".vote.abstain")?.value || "0"
           );
           const no = Number(card.querySelector(".vote.no")?.value || "0");
+          const proposalId = Number(card.getAttribute("data-id"));
+          
           if (yes + abstain + no <= 0) {
-            const id = card.getAttribute("data-id") || "";
-            showToast(`برای پیشنهاد ${id} حداقل یک رأی وارد کنید`, {
+            showToast(`برای پیشنهاد ${proposalId} حداقل یک رأی وارد کنید`, {
               type: "error",
             });
             return;
           }
+          
+          // جمع‌آوری داده‌های رأی
+          const total = yes + abstain + no;
+          votingData.push({
+            proposalId: proposalId,
+            votesFor: yes,
+            votesAgainst: no,
+            votesAbstain: abstain,
+            totalVoters: total,
+            approved: yes > (total * 0.5) // بیش از 50% موافق
+          });
         }
-        showToast("آرا با موفقیت ثبت شد", { type: "success" });
-        if (this.app && typeof this.app.setStage === "function") {
-          this.app.setStage("stepResult");
+        
+        // ذخیره در دیتابیس
+        const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+        console.log('🔍 [DEBUG] Saving voting results for round:', roundId);
+        console.log('🔍 [DEBUG] Voting data:', votingData);
+        
+        const result = await saveVotingResults(roundId, votingData);
+        if (result.success) {
+          console.log('✅ [DEBUG] Voting results saved successfully');
+          showToast("آرا با موفقیت ثبت شد", { type: "success" });
+          
+          if (this.app && typeof this.app.setStage === "function") {
+            this.app.setStage("stepResult");
+          }
+        } else {
+          console.error('❌ [DEBUG] Failed to save voting results:', result.error);
+          showToast('خطا در ثبت آرا: ' + result.error, { type: "error" });
         }
       });
     }
@@ -64,11 +99,20 @@ export default class Step4Voting extends AbstractStage {
 
   renderCard(s) {
     const id = s?.id ?? "";
-    const desc = s?.description ?? "";
+    const text = s?.text ?? s?.description ?? ""; // متن کامل
+    const short = s?.short ?? s?.description ?? ""; // خلاصه
+    
     return `
             <div class="voting-card" data-id="${id}">
-                <h2>${id}</h2>
-                <div class="voting-card-description">${desc}</div>
+                <h2>مصوبه ${id}</h2>
+                <div class="voting-card-description" style="margin-bottom: 1rem;">
+                    ${short}
+                </div>
+                ${text !== short ? `
+                <div class="voting-card-full-text" style="margin-bottom: 1rem; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px; font-size: 0.9rem; line-height: 1.6;">
+                    ${text}
+                </div>
+                ` : ''}
                 <div class="voting-card-votes">
                     <input type="number" min="0" class="form-input vote yes" placeholder="موافق" >
                     <input type="number" min="0" class="form-input vote abstain" placeholder="ممتنع" >

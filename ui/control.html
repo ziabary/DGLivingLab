@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پنل کنترل - آزمایشگاه زنده تنظیم‌گری داده‌ها</title>
+    
+    <!-- Persian Fonts -->
+    <link rel="preconnect" href="/fonts/IranSansX/fontinran.css">
+    
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* Control panel specific styles - minimal additions */
+        body.control-panel.authenticated {
+            padding-top: 60px; /* Space for control bar */
+        }
+        
+        .login-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .login-container.hidden {
+            display: none;
+        }
+        
+        .login-box {
+            background: white;
+            padding: 3rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .login-box h2 {
+            text-align: center;
+            margin-bottom: 2rem;
+            color: #333;
+        }
+        
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: #555;
+            font-weight: 600;
+        }
+        
+        .form-group input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #ddd;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            transition: border-color 0.3s;
+        }
+        
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .login-btn {
+            width: 100%;
+            padding: 0.75rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        
+        .login-btn:hover {
+            transform: translateY(-2px);
+        }
+        
+        .error-message {
+            color: #e74c3c;
+            text-align: center;
+            margin-top: 1rem;
+            display: none;
+        }
+        
+        .error-message.show {
+            display: block;
+        }
+             
+       
+        .viewer-link {
+            padding: 0.4rem 1rem;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            text-decoration: none;
+            border-radius: 0.5rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            transition: background 0.3s;
+            border: 1px solid rgba(255,255,255,0.4);
+        }
+        
+        .viewer-link:hover {
+            background: rgba(255,255,255,0.3);
+        }
+        
+        .logout-btn {
+            padding: 0.4rem 1rem;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.4);
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+            transition: background 0.3s;
+        }
+        
+        .logout-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+        #main-content {
+            padding-top: 10px;
+            min-height: calc(100vh - 70px);
+            padding-bottom: 10px;
+        }
+    </style>
+</head>
+<body class="control-panel">
+    <!-- Login Container -->
+    <div id="login-container" class="login-container">
+        <div class="login-box">
+            <h2>ورود به پنل کنترل</h2>
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="username">نام کاربری:</label>
+                    <input type="text" id="username" name="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">رمز عبور:</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                <button type="submit" class="login-btn">ورود</button>
+                <div id="error-message" class="error-message">نام کاربری یا رمز عبور اشتباه است</div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Sticky Header (same as viewer) -->
+    <header id="header">
+        <div class="header-logos">
+            <img src="img/logo1.png" alt="Logo 1" class="logo">
+            <img src="img/logo2.png" alt="Logo 2" class="logo">
+        </div>
+        <a href="/" target="_blank" class="viewer-link">🖥️ نمایش پنل بیننده</a>
+        <h1 class="header-title">آزمایشگاه زنده تنظیم‌گری داده‌ها</h1>
+        <button id="logout-btn" class="logout-btn">خروج</button>
+        <div class="header-logos">
+            <img src="img/logo3.png" alt="Logo 3" class="logo">
+            <img src="img/logo4.png" alt="Logo 4" class="logo">
+        </div>
+    </header>
+    
+    <!-- Background (same as viewer) -->
+    <div id="background">
+        <img src="img/background.jpg" alt="Background" id="bg-image">
+        <div class="overlay"></div>
+    </div>
+
+    <!-- Main Content (same as viewer) -->
+    <main id="main-content">
+        <div class="content-container">
+            <!-- Timer Section -->
+            <div id="timer-section" class="timer-section">
+                <div class="timer-container">
+                    <!-- Right side - Stage Info -->
+                    <div class="timer-right">
+                        <div id="timer-title" class="stage-title">عنوان مرحله</div>
+                        <div class="timer-controls">
+                            <button id="timer-control-btn" class="timer-btn start-btn btn" title="شروع">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M8 5v14l11-7z"/>
+                                </svg>
+                                <span class="btn-text">شروع</span>
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Left side - Timer -->
+                    <div class="timer-left">
+                        <div id="timer-display" class="timer-display">00:00</div>
+                    </div>
+
+                </div>
+                
+                <div class="timer-content">
+                    <!-- Custom content will be rendered here -->
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- News Carousel Footer (same as viewer) -->
+    <footer id="news-footer" class="hidden">
+        <div class="news-lanes">
+            <div class="news-lane lane-1">
+                <div class="news-label">خبرنگار ۱</div>
+                <div class="news-content" data-lane="1"></div>
+            </div>
+            <div class="news-lane lane-2">
+                <div class="news-label">خبرنگار ۲</div>
+                <div class="news-content" data-lane="2"></div>
+            </div>
+            <div class="news-lane lane-3">
+                <div class="news-label">خبرنگار ۳</div>
+                <div class="news-content" data-lane="3"></div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts -->
+    <script type="module" src="js/control-app.js"></script>
+</body>
+</html>
+

@@ -1,12 +1,12 @@
 import AbstractStage from "./AbstractStage.js";
 import showToast from "../toast.js";
-import { setSuggestions } from "../api.js";
+import { setSuggestions, getReporters, saveEventAction, getPreviousApprovedProposals } from "../api.js";
 import playSiren from '../siren.js';
 
 export default class Step3InterGroups extends AbstractStage {
   constructor({ roundIndex = 0 } = {}) {
     super({
-      durationMinutes: .2,
+      durationMinutes: 20,
       title: "مذاکرات بین گروهی",
       showNews: true,
       autoStart: true,
@@ -26,6 +26,25 @@ export default class Step3InterGroups extends AbstractStage {
                         <option value="strike">اعتصاب</option>
                   </select>
                   <input type="number" class="form-input hidden" id="boom-id" placeholder="شماره مصوبه">
+                  
+                  <div class="form-group hidden" id="boom-decision" style="margin-top: 1rem; gap: 2rem; align-items: center;">
+                    <label class="form-label" style="margin: 0;">نتیجه درخواست:</label>
+                    <div style="display: flex; gap: 2rem;">
+                      <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                        <input type="radio" name="boom-result" value="approved" required 
+                          style="width: 20px; height: 20px; cursor: pointer;">
+                        <span style="font-size: 1.2rem;">تایید</span>
+                      </label>
+                      <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                        <input type="radio" name="boom-result" value="rejected" required 
+                          style="width: 20px; height: 20px; cursor: pointer;">
+                        <span style="font-size: 1.2rem;">رد</span>
+                      </label>
+                    </div>
+                  </div>
+                  
+                  <input type="number" class="form-input hidden" id="boom-votes" placeholder="تعداد رای (برای سایر انواع)" min="0">
+                  
                   <button id="random-boom-btn" class="btn btn--warning" style="margin-right:auto;">واقعه تصادفی</button>
                 </div>
                 <div class="form-section" id="suggestion-section">
@@ -46,8 +65,13 @@ export default class Step3InterGroups extends AbstractStage {
   }
 
   bindEvents() {
+    // Load reporters from database and initialize news module
+    this.loadReportersAndInitNews();
+    
     const select = document.getElementById('boom-event-card-select');
     const boomInput = document.getElementById('boom-id');
+    const boomDecision = document.getElementById('boom-decision');
+    const boomVotes = document.getElementById('boom-votes');
     const suggestionSection = document.getElementById('suggestion-section');
     const voteBtn = document.getElementById('intro-start-btn');
 
@@ -68,26 +92,44 @@ export default class Step3InterGroups extends AbstractStage {
       }
     };
 
-    const setBoomVisible = (visible) => {
+    const setBoomVisible = (visible, type = null) => {
       if (!boomInput) return;
       boomInput.classList.toggle('hidden', !visible);
+      
+      // Show decision radio buttons for civil protest
+      if (boomDecision) {
+        if (type === 'civil') {
+          boomDecision.classList.remove('hidden');
+          boomVotes.classList.add('hidden');
+        } else if (type === 'support' || type === 'strike') {
+          boomDecision.classList.add('hidden');
+          boomVotes.classList.remove('hidden');
+        } else {
+          boomDecision.classList.add('hidden');
+          boomVotes.classList.add('hidden');
+        }
+      }
+      
       if (visible) {
         boomInput.focus();
       } else {
         boomInput.value = '';
+        if (boomVotes) boomVotes.value = '';
+        // Clear radio buttons
+        const radios = document.getElementsByName('boom-result');
+        radios.forEach(radio => radio.checked = false);
       }
     };
 
     if (select) {
       select.addEventListener('change', () => {
         const val = select.value;
-        if (val === 'civil' || val === 'support' || val === 'strike') {
-          setBoomVisible(true);
-          setTerrorMode(false);
-        } else {
-          setBoomVisible(false);
+        // Don't show boom input immediately, just reset if deselected
+        if (val === '0' || !val) {
+          setBoomVisible(false, null);
           setTerrorMode(false);
         }
+        // Input will be shown after random button click
       });
     }
 
@@ -131,9 +173,14 @@ export default class Step3InterGroups extends AbstractStage {
             if (finalNum === 666) {
               document.body.classList.add('explode-anim');
               setTimeout(() => document.body.classList.remove('explode-anim'), 1000);
-              setBoomVisible(false);
+              setBoomVisible(false, null);
               setTerrorMode(true);
             } else {
+              // Only show boom input if an event type is selected
+              const currentType = select ? select.value : null;
+              if (currentType && currentType !== '0' && (currentType === 'civil' || currentType === 'support' || currentType === 'strike')) {
+                setBoomVisible(true, currentType);
+              }
               setTerrorMode(false);
               voteBtn.disabled = false;
             }
@@ -146,8 +193,46 @@ export default class Step3InterGroups extends AbstractStage {
     const toast = (msg, error = true) => showToast(msg, { type: error ? 'error' : 'success' });
 
     if (voteBtn) {
-      voteBtn.addEventListener('click', () => {
+      voteBtn.addEventListener('click', async () => {
         const val = select ? select.value : '';
+        
+        // Validate event action if one is selected
+        if (val && val !== '0' && !boomInput.classList.contains('hidden')) {
+          const proposalId = boomInput.value?.trim();
+          if (!proposalId) {
+            toast('لطفاً شماره مصوبه را وارد کنید');
+            return;
+          }
+          
+          const proposalNum = Number(proposalId);
+          if (Number.isNaN(proposalNum) || proposalNum < 1 || proposalNum > 30) {
+            toast('شماره مصوبه باید بین ۱ تا ۳۰ باشد');
+            return;
+          }
+          
+          // For civil protest, check radio button
+          if (val === 'civil') {
+            const selectedRadio = document.querySelector('input[name="boom-result"]:checked');
+            if (!selectedRadio) {
+              toast('لطفاً نتیجه درخواست (تایید یا رد) را انتخاب کنید');
+              return;
+            }
+          }
+          // For other event types, check votes input
+          else if (val === 'support' || val === 'strike') {
+            const votesInput = boomVotes.value?.trim();
+            if (!votesInput) {
+              toast('لطفاً تعداد رای را وارد کنید');
+              return;
+            }
+            const votesNum = Number(votesInput);
+            if (Number.isNaN(votesNum) || votesNum < 0) {
+              toast('تعداد رای باید عددی صفر یا بزرگتر باشد');
+              return;
+            }
+          }
+        }
+        
         if (this.app && typeof this.app.setStage === 'function') {
           if (suggestionSection.classList.contains('hidden')) {
             this.app.setStage('stepResult');
@@ -182,12 +267,102 @@ export default class Step3InterGroups extends AbstractStage {
               }
               seen.add(n);
             }
-            // Persist suggestions for Step 4 (mock API)
-            setSuggestions(nums.map(num => ({ id: num, description: `پیشنهاد شماره ${num}` })));
+            
+            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            const labId = this.app?.labId || 1;
+            
+            // Check if any suggestions have been used in previous rounds
+            if (this.roundIndex > 0) {
+              console.log('🔍 [DEBUG] Checking for previously used proposals...');
+              const previousProposalsResult = await getPreviousApprovedProposals(labId);
+              if (previousProposalsResult.success && previousProposalsResult.data) {
+                const usedProposalIds = new Set(
+                  previousProposalsResult.data.map(p => p.proposal_id)
+                );
+                
+                console.log('📋 [DEBUG] Previously used proposal IDs:', Array.from(usedProposalIds));
+                
+                // Check if any current suggestions were previously used
+                const duplicates = nums.filter(num => usedProposalIds.has(num));
+                if (duplicates.length > 0) {
+                  toast(`پیشنهادات شماره ${duplicates.join('، ')} قبلاً در دورهای قبلی استفاده شده‌اند. لطفاً پیشنهادات دیگری انتخاب کنید.`);
+                  return;
+                }
+                
+                console.log('✅ [DEBUG] No duplicate proposals found');
+              }
+            }
+            
+            // Save event action if applicable
+            if (val && val !== '0' && !boomInput.classList.contains('hidden')) {
+              const proposalId = Number(boomInput.value);
+              const eventAction = {
+                event_type: val,
+                proposal_id: proposalId
+              };
+              
+              if (val === 'civil') {
+                const selectedRadio = document.querySelector('input[name="boom-result"]:checked');
+                eventAction.decision = selectedRadio.value;
+              } else {
+                eventAction.votes = Number(boomVotes.value);
+              }
+              
+              console.log('🔍 [DEBUG] Saving event action:', eventAction);
+              const eventResult = await saveEventAction(roundId, eventAction);
+              if (eventResult.success) {
+                console.log('✅ [DEBUG] Event action saved successfully');
+              } else {
+                console.error('❌ [DEBUG] Failed to save event action:', eventResult.error);
+                toast('خطا در ذخیره اطلاعات واقعه: ' + eventResult.error);
+              }
+            }
+            
+            // Persist suggestions for Step 4 (save to database)
+            console.log('🔍 [DEBUG] Saving suggestions for round:', roundId, 'nums:', nums);
+            
+            const result = await setSuggestions(nums.map(num => ({ id: num, description: `پیشنهاد شماره ${num}` })), roundId);
+            if (result.success) {
+              console.log('✅ [DEBUG] Suggestions saved successfully');
+            } else {
+              console.error('❌ [DEBUG] Failed to save suggestions:', result.error);
+            }
+            
             this.app.setStage('voting');
           }
         }
       });
+    }
+  }
+
+  async loadReportersAndInitNews() {
+    try {
+      const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+      console.log('🔍 [DEBUG] Step3 - Loading reporters for round:', roundId, 'roundIndex:', this.roundIndex);
+      
+      const result = await getReporters(roundId);
+      
+      if (result.success && result.reporters && result.reporters.length > 0) {
+        console.log('✅ [DEBUG] Step3 - Reporters loaded:', result.reporters);
+        
+        // Initialize news module with reporter names
+        if (this.app && this.app.newsModule) {
+          this.app.newsModule.newsItems = {};
+          result.reporters.forEach((name) => {
+            if (name) {
+              this.app.newsModule.newsItems[name] = [];
+            }
+          });
+          
+          // Load news from API
+          await this.app.newsModule.loadNewsFromAPI(roundId);
+        }
+      } else {
+        console.warn('⚠️ [DEBUG] Step3 - No reporters found or error:', result.error);
+        console.warn('⚠️ [DEBUG] Step3 - Make sure reporters were saved in Step1Intro');
+      }
+    } catch (error) {
+      console.error('❌ [DEBUG] Step3 - Error loading reporters:', error);
     }
   }
 

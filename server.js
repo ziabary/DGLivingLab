@@ -1,20 +1,21 @@
+// Load environment variables from .env file
+require('dotenv').config();
+
 const express = require('express');
 const path = require('path');
+const cookieParser = require('cookie-parser');
 const { initializeAPI } = require('./api');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Body parsing middleware
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(cookieParser());
+
 // Initialize API
 let apiApp = null;
-
-// Serve static files from ui directory
-app.use(express.static(path.join(__dirname, 'ui')));
-
-// Serve main page
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'ui', 'index.html'));
-});
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -32,17 +33,73 @@ const startServer = async () => {
         console.log('🚀 Starting DG-LivingLab server...');
         
         // Initialize API
-        apiApp = await initializeAPI();
+        await initializeAPI();
         
-        // Mount API routes
-        app.use('/api', apiApp);
+        // Mount API routes using require after initialization
+        app.use('/api/auth', require('./api/routes/auth'));
+        app.use('/api/labs', require('./api/routes/labs'));
+        app.use('/api/rounds', require('./api/routes/rounds'));
+        app.use('/api/votes', require('./api/routes/votes'));
+        app.use('/api/users', require('./api/routes/users'));
+        app.use('/api/proposals', require('./api/routes/proposals'));
+        app.use('/api/cards', require('./api/routes/cards'));
+        app.use('/api/subgroups', require('./api/routes/subgroups'));
+        app.use('/api/state', require('./api/routes/state'));
+        app.use('/api/stories', require('./api/routes/stories'));
+        app.use('/api/news', require('./api/routes/news'));
+        app.use('/api/participants', require('./api/routes/participants'));
+        app.use('/api/players', require('./api/routes/players'));
+        app.use('/api/suggestions', require('./api/routes/suggestions'));
+        app.use('/api/scores', require('./api/routes/scores'));
+        app.use('/api/event-actions', require('./api/routes/eventActions'));
+        
+        // API documentation endpoint
+        app.get('/api', (req, res) => {
+            res.json({
+                success: true,
+                message: 'DG-LivingLab API',
+                version: '1.0.0',
+                endpoints: {
+                    auth: '/api/auth',
+                    labs: '/api/labs',
+                    rounds: '/api/rounds',
+                    votes: '/api/votes',
+                    users: '/api/users',
+                    proposals: '/api/proposals',
+                    cards: '/api/cards',
+                    subgroups: '/api/subgroups',
+                    state: '/api/state',
+                    stories: '/api/stories',
+                    news: '/api/news',
+                    participants: '/api/participants',
+                    players: '/api/players',
+                    suggestions: '/api/suggestions',
+                    scores: '/api/scores',
+                    eventActions: '/api/event-actions',
+                    health: '/health'
+                }
+            });
+        });
+        
+        // Serve static files from ui directory (after API routes)
+        app.use(express.static(path.join(__dirname, 'ui')));
+        
+        // Serve main page (viewer)
+        app.get('/', (req, res) => {
+            res.sendFile(path.join(__dirname, 'ui', 'index.html'));
+        });
+        
+        // Serve control panel page
+        app.get('/control', (req, res) => {
+            res.sendFile(path.join(__dirname, 'ui', 'control.html'));
+        });
         
         // Start server
         app.listen(PORT, () => {
             console.log(`🚀 DG-LivingLab server running on port ${PORT}`);
-            console.log(`🌐 Open http://localhost:${PORT} in your browser`);
-            console.log(`📊 Health check: http://localhost:${PORT}/health`);
-            console.log(`🔗 API documentation: http://localhost:${PORT}/api`);
+            console.log(`🌐 Open http://localhost:3000 in your browser`);
+            console.log(`📊 Health check: http://localhost:3000/health`);
+            console.log(`🔗 API documentation: http://localhost:3000/api`);
             console.log(`🗄️  Database: SQLite at ./data/living_lab.db`);
         });
         

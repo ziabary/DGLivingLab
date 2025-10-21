@@ -41,6 +41,45 @@ router.get('/round/:roundId', async (req, res) => {
     }
 });
 
+// POST /api/votes/round/:roundId - Record multiple voting results for a round
+router.post('/round/:roundId', async (req, res) => {
+    try {
+        const { roundId } = req.params;
+        const { votes } = req.body;
+
+        console.log('🔍 [DEBUG] Saving voting results for round:', roundId);
+        console.log('🔍 [DEBUG] Number of votes:', votes?.length);
+
+        if (!votes || !Array.isArray(votes) || votes.length === 0) {
+            return res.status(400).json({ 
+                success: false, 
+                error: 'Votes array is required and must not be empty' 
+            });
+        }
+
+        // Save each vote
+        const results = [];
+        for (const vote of votes) {
+            const result = await Vote.recordVotingResults(
+                roundId, 
+                vote.proposalId, 
+                vote.votesFor, 
+                vote.votesAgainst, 
+                vote.votesAbstain, 
+                vote.totalVoters
+            );
+            results.push(result);
+        }
+
+        console.log('✅ [DEBUG] All voting results saved successfully');
+
+        res.json({ success: true, data: results });
+    } catch (error) {
+        console.error('❌ [DEBUG] Error saving voting results:', error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
 // GET /api/votes/round/:roundId/proposal/:proposalId - Get voting result for a specific proposal
 router.get('/round/:roundId/proposal/:proposalId', async (req, res) => {
     try {

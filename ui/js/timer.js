@@ -137,8 +137,9 @@ export class Timer {
             this.timeRemaining = Math.max(0, Math.floor((this.endEpochMs - now) / 1000));
             this.endEpochMs = null;
         }
-        if (typeof this.onTick === 'function') {
-            this.onTick({ isRunning: this.isRunning, timeRemaining: this.timeRemaining, endEpochMs: this.endEpochMs });
+        // Call pause event handler if set
+        if (typeof this.onPause === 'function') {
+            this.onPause();
         }
         
         console.log('Timer paused');
@@ -161,8 +162,9 @@ export class Timer {
         this.startInterval();
         this.updateButton();
         this.updateDisplay();
-        if (typeof this.onTick === 'function') {
-            this.onTick({ isRunning: this.isRunning, timeRemaining: this.timeRemaining, endEpochMs: this.endEpochMs });
+        // Call resume event handler if set
+        if (typeof this.onResume === 'function') {
+            this.onResume();
         }
         
         console.log('Timer resumed');
@@ -268,8 +270,9 @@ export class Timer {
         if (this.contentModule && this.contentModule.onTimerComplete) {
             this.contentModule.onTimerComplete();
         }
-        if (typeof this.onTick === 'function') {
-            this.onTick({ isRunning: this.isRunning, timeRemaining: this.timeRemaining, endEpochMs: this.endEpochMs });
+        // Call finish event handler if set
+        if (typeof this.onFinish === 'function') {
+            this.onFinish();
         }
     }
 

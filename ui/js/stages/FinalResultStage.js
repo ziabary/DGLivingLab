@@ -1,5 +1,5 @@
 import AbstractStage from './AbstractStage.js';
-import { getRawScores, getUserScores } from '../api.js';
+import { getRawScores, getUserScores, getPlayerScores, getGroupScores } from '../api.js';
 
 export default class FinalResultStage extends AbstractStage {
     constructor(options = {}) {
@@ -248,19 +248,25 @@ export default class FinalResultStage extends AbstractStage {
         if (!container) return;
 
         try {
-            const rawScoresRes = await getRawScores();
-            if (!rawScoresRes.success) {
+            // Get lab ID from current state
+            const labId = this.app?.labId || 1;
+            
+            console.log('📊 Loading group results for lab:', labId);
+            
+            const groupScoresRes = await getGroupScores(labId);
+            if (!groupScoresRes.success) {
+                console.error('❌ Failed to load group scores:', groupScoresRes.error);
                 container.innerHTML = '<p>خطا در بارگذاری نتایج گروه‌ها</p>';
                 return;
             }
 
-            const { rules, incident, effect } = rawScoresRes.data;
+            console.log('✅ Group scores loaded:', groupScoresRes.rounds);
             
-            // Calculate results for each round (assuming 3 rounds)
-            const rounds = [];
-            for (let round = 0; round < 3; round++) {
-                const roundData = this.calculateRoundResults(rules, incident, effect, round);
-                rounds.push(roundData);
+            const rounds = groupScoresRes.rounds || [];
+            
+            if (rounds.length === 0) {
+                container.innerHTML = '<p>هنوز اطلاعاتی برای نمایش وجود ندارد</p>';
+                return;
             }
 
             // Calculate final totals
@@ -268,6 +274,7 @@ export default class FinalResultStage extends AbstractStage {
 
             container.innerHTML = this.renderGroupResultsTable(rounds, finalTotals);
         } catch (error) {
+            console.error('❌ Error loading group results:', error);
             container.innerHTML = '<p>خطا در بارگذاری نتایج</p>';
         }
     }
@@ -277,18 +284,31 @@ export default class FinalResultStage extends AbstractStage {
         if (!container) return;
 
         try {
-            const userScoresRes = await getUserScores();
-            if (!userScoresRes.success) {
+            // Get lab ID from current state
+            const labId = this.app?.labId || 1;
+            
+            console.log('👥 Loading player scores for lab:', labId);
+            
+            const playerScoresRes = await getPlayerScores(labId);
+            if (!playerScoresRes.success) {
+                console.error('❌ Failed to load player scores:', playerScoresRes.error);
                 container.innerHTML = '<p>خطا در بارگذاری امتیازات کاربران</p>';
                 return;
             }
 
-            const userScores = userScoresRes.data;
-            // Sort by total score (descending)
-            userScores.sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0));
+            console.log('✅ Player scores loaded:', playerScoresRes.players);
+            
+            const players = playerScoresRes.players || [];
+            
+            if (players.length === 0) {
+                container.innerHTML = '<p>هنوز اطلاعاتی برای نمایش وجود ندارد</p>';
+                return;
+            }
 
-            container.innerHTML = this.renderUserScoresTable(userScores);
+            // Already sorted by API
+            container.innerHTML = this.renderUserScoresTable(players);
         } catch (error) {
+            console.error('❌ Error loading player scores:', error);
             container.innerHTML = '<p>خطا در بارگذاری امتیازات کاربران</p>';
         }
     }
@@ -350,15 +370,23 @@ export default class FinalResultStage extends AbstractStage {
     }
 
     calculateFinalTotals(rounds) {
-        return {
-            group1: rounds.reduce((sum, round) => sum + round.group1, 0),
-            group2: rounds.reduce((sum, round) => sum + round.group2, 0),
-            group3: rounds.reduce((sum, round) => sum + round.group3, 0)
+        const totals = {
+            'حاکمیت': 0,
+            'بخش خصوصی': 0,
+            'جامعه پژوهشی و فعالین اجتماعی': 0
         };
+        
+        for (const round of rounds) {
+            for (const [groupName, score] of Object.entries(round.scores || {})) {
+                totals[groupName] = (totals[groupName] || 0) + score;
+            }
+        }
+        
+        return totals;
     }
 
     renderGroupResultsTable(rounds, finalTotals) {
-        const formatNumber = (num) => num < 0 ? `${Math.abs(num)}-` : String(num);
+        const formatNumber = (num) => num < 0 ? `${Math.abs(num)}-` : String(Math.round(num));
 
         return `
             <div class="scoring-table-container">
@@ -372,22 +400,35 @@ export default class FinalResultStage extends AbstractStage {
                         </tr>
                     </thead>
                     <tbody>
-                        ${rounds.map(round => `
-                            <tr>
-                                <td class="table-cell-main">دور ${round.round}</td>
-                                <td class="table-cell-group-1 ${round.group1 > round.group2 && round.group1 > round.group3 ? 'winner' : ''}">${formatNumber(round.group1)}</td>
-                                <td class="table-cell-group-2 ${round.group2 > round.group1 && round.group2 > round.group3 ? 'winner' : ''}">${formatNumber(round.group2)}</td>
-                                <td class="table-cell-group-3 ${round.group3 > round.group1 && round.group3 > round.group2 ? 'winner' : ''}">${formatNumber(round.group3)}</td>
-                            </tr>
-                        `).join('')}
+                        ${rounds.map(round => {
+                            const scores = round.scores || {};
+                            const group1Score = scores['حاکمیت'] || 0;
+                            const group2Score = scores['بخش خصوصی'] || 0;
+                            const group3Score = scores['جامعه پژوهشی و فعالین اجتماعی'] || 0;
+                            
+                            return `
+                                <tr>
+                                    <td class="table-cell-main">دور ${round.round}</td>
+                                    <td class="table-cell-group-1 ${group1Score > group2Score && group1Score > group3Score ? 'winner' : ''}">${formatNumber(group1Score)}</td>
+                                    <td class="table-cell-group-2 ${group2Score > group1Score && group2Score > group3Score ? 'winner' : ''}">${formatNumber(group2Score)}</td>
+                                    <td class="table-cell-group-3 ${group3Score > group1Score && group3Score > group2Score ? 'winner' : ''}">${formatNumber(group3Score)}</td>
+                                </tr>
+                            `;
+                        }).join('')}
+                        <tr style="font-weight: bold; background-color: #f0f0f0;">
+                            <td class="table-cell-main">جمع نهایی</td>
+                            <td class="table-cell-group-1">${formatNumber(finalTotals['حاکمیت'] || 0)}</td>
+                            <td class="table-cell-group-2">${formatNumber(finalTotals['بخش خصوصی'] || 0)}</td>
+                            <td class="table-cell-group-3">${formatNumber(finalTotals['جامعه پژوهشی و فعالین اجتماعی'] || 0)}</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
         `;
     }
 
-    renderUserScoresTable(userScores) {
-        const formatNumber = (num) => num < 0 ? `${Math.abs(num)}-` : String(num);
+    renderUserScoresTable(players) {
+        const formatNumber = (num) => num < 0 ? `${Math.abs(num)}-` : String(Math.round(num));
 
         return `
             <div class="scoring-table-container">
@@ -397,21 +438,21 @@ export default class FinalResultStage extends AbstractStage {
                             <th rowspan="2" class="table-header-main">رتبه</th>
                             <th rowspan="2" class="table-header-main">نام کاربر</th>
                             <th colspan="2" class="table-header-main">دور اول</th>
-                            <th colspan="3" class="table-header-main">دور دوم</th>
+                            <th colspan="2" class="table-header-main">دور دوم</th>
                             <th colspan="2" class="table-header-main">دور سوم</th>
                             <th rowspan="2" class="table-header-main">امتیاز کل</th>
                         </tr>
                         <tr>
                             <th class="table-header-main">گروه</th>
-                            <th class="table-header-main">قوانین تصویب شده</th>
+                            <th class="table-header-main">امتیاز</th>
                             <th class="table-header-main">گروه</th>
-                            <th class="table-header-main">قوانین تصویب شده</th>
+                            <th class="table-header-main">امتیاز</th>
                             <th class="table-header-main">گروه</th>
-                            <th class="table-header-main">قوانین تصویب شده</th>
+                            <th class="table-header-main">امتیاز</th>
                         </tr>
                     </thead>
                     <tbody>
-                        ${userScores.map((user, index) => {
+                        ${players.map((player, index) => {
                             // Helper function to get group abbreviation and color
                             const getGroupAbbr = (group) => {
                                 const groupMap = {
@@ -422,42 +463,37 @@ export default class FinalResultStage extends AbstractStage {
                                 return groupMap[group] || { abbr: 'نامش', color: '#666' };
                             };
                             
-                            // Helper function to get passed laws (positive scores)
-                            const getPassedLaws = (stepData) => {
-                                if (!stepData) return [];
-                                return Object.entries(stepData)
-                                    .filter(([key, value]) => typeof value === 'number' && value > 0)
-                                    .map(([lawId, score]) => `${lawId}(${score})`)
-                                    .join(', ');
-                            };
+                            const round1 = player.rounds?.round1 || {};
+                            const round2 = player.rounds?.round2 || {};
+                            const round3 = player.rounds?.round3 || {};
                             
-                            const step1Group = getGroupAbbr(user.step1?.group || '');
-                            const step2Group = getGroupAbbr(user.step2?.group || '');
-                            const step3Group = getGroupAbbr(user.step3?.group || '');
+                            const group1 = getGroupAbbr(round1.group || '');
+                            const group2 = getGroupAbbr(round2.group || '');
+                            const group3 = getGroupAbbr(round3.group || '');
                             
                             return `
                                 <tr>
                                     <td class="table-cell-main">${index + 1}</td>
-                                    <td class="table-cell-main">${user.name}</td>
+                                    <td class="table-cell-main">${player.name}</td>
                                     <td class="table-cell-main">
-                                        <span style="background-color: ${step1Group.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
-                                            ${step1Group.abbr}
+                                        <span style="background-color: ${group1.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
+                                            ${group1.abbr}
                                         </span>
                                     </td>
-                                    <td class="table-cell-main">${getPassedLaws(user.step1) || '-'}</td>
+                                    <td class="table-cell-main">${formatNumber(round1.score || 0)}</td>
                                     <td class="table-cell-main">
-                                        <span style="background-color: ${step2Group.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
-                                            ${step2Group.abbr}
+                                        <span style="background-color: ${group2.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
+                                            ${group2.abbr}
                                         </span>
                                     </td>
-                                    <td class="table-cell-main">${getPassedLaws(user.step2) || '-'}</td>
+                                    <td class="table-cell-main">${formatNumber(round2.score || 0)}</td>
                                     <td class="table-cell-main">
-                                        <span style="background-color: ${step3Group.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
-                                            ${step3Group.abbr}
+                                        <span style="background-color: ${group3.color}; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold;">
+                                            ${group3.abbr}
                                         </span>
                                     </td>
-                                    <td class="table-cell-main">${getPassedLaws(user.step3) || '-'}</td>
-                                    <td class="table-cell-main">${formatNumber(user.totalScore)}</td>
+                                    <td class="table-cell-main">${formatNumber(round3.score || 0)}</td>
+                                    <td class="table-cell-main"><strong>${formatNumber(player.totalScore || 0)}</strong></td>
                                 </tr>
                             `;
                         }).join('')}

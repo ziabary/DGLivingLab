@@ -1,12 +1,12 @@
 import AbstractStage from './AbstractStage.js';
 import showToast from '../toast.js';
-import { getRawScores } from '../api.js';
+import { getRawScores, saveImpactCard, getRoundCards, getApprovedProposals, getImpactCards, saveRoundScores } from '../api.js';
 import playSiren from '../siren.js';
 
 export default class Step5Result extends AbstractStage {
     constructor({ roundIndex = 0, ...options } = {}) {
         super({ 
-            durationMinutes: 60, 
+            durationMinutes: 10, 
             title: 'نتیجه مرحله', 
             showNews: false, 
             autoStart: true, 
@@ -15,6 +15,8 @@ export default class Step5Result extends AbstractStage {
         });
         this.selectedEffectCard = null;
         this.showTable = false;
+        this.roundCards = []; // کارت‌های این دور
+        this.approvedProposals = []; // مصوبه‌های تصویب شده
     }
 
     renderContent() {
@@ -90,26 +92,50 @@ export default class Step5Result extends AbstractStage {
     }
 
     async renderScoringTable() {
-        // Load data from combined API
-        const rawScoresRes = await getRawScores();
+        console.log('🔍 [DEBUG] Rendering scoring table...');
+        console.log('🔍 [DEBUG] Approved proposals:', this.approvedProposals);
+        console.log('🔍 [DEBUG] Round cards:', this.roundCards);
         
-        if (!rawScoresRes.success) {
-            showToast('خطا در بارگذاری داده‌ها', { type: 'error' });
-            return '<div class="content-section"><p>خطا در بارگذاری داده‌ها</p></div>';
-        }
-
-        const { rules, incident, effect } = rawScoresRes.data;
-        
-        // Filter out invalidated laws and apply invalidated flag logic
-        const ruleData = rules.map(rule => ({
-            ...rule,
-            sustainability: rule.sustainability,
-            justice: rule.justice,
-            innovation: rule.innovation
+        // استفاده از داده‌های واقعی از دیتابیس
+        const ruleData = this.approvedProposals.map(proposal => ({
+            id: proposal.proposal_id,
+            sustainability: proposal.score_sustainability || 0,
+            justice: proposal.score_justice || 0,
+            innovation: proposal.score_innovation || 0,
+            invalidated: false // می‌توان بعداً منطق ابطال را اضافه کرد
         }));
         
-        const incidentData = incident;
-        const effectData = effect;
+        // پیدا کردن کارت واقعه
+        const eventCard = this.roundCards.find(c => c.card_type === 'event');
+        const incidentData = eventCard ? {
+            number: eventCard.id,
+            sustainability: eventCard.impact_sustainability || 0,
+            justice: eventCard.impact_justice || 0,
+            innovation: eventCard.impact_innovation || 0
+        } : {
+            number: 0,
+            sustainability: 0,
+            justice: 0,
+            innovation: 0
+        };
+        
+        // پیدا کردن کارت اثرگذاری
+        const impactCard = this.roundCards.find(c => c.card_type === 'impact');
+        const effectData = impactCard ? {
+            number: impactCard.id,
+            sustainability: impactCard.impact_sustainability || 0,
+            justice: impactCard.impact_justice || 0,
+            innovation: impactCard.impact_innovation || 0
+        } : {
+            number: 0,
+            sustainability: 0,
+            justice: 0,
+            innovation: 0
+        };
+        
+        console.log('📊 [DEBUG] Incident data:', incidentData);
+        console.log('📊 [DEBUG] Effect data:', effectData);
+        console.log('📊 [DEBUG] Rules count:', ruleData.length);
 
         // Calculate scores with multipliers
         const multipliers = {
@@ -195,6 +221,9 @@ export default class Step5Result extends AbstractStage {
             group3: finalTotals.group3.sustainability + finalTotals.group3.justice + finalTotals.group3.innovation,
             raw: finalTotals.raw.sustainability + finalTotals.raw.justice + finalTotals.raw.innovation
         };
+        
+        // Store finalGroupTotals for saving to database later
+        this.finalGroupTotals = finalGroupTotals;
 
         const formatNumber = (num) => num < 0 ? `${Math.abs(num)}-` : String(num);
 
@@ -277,9 +306,52 @@ export default class Step5Result extends AbstractStage {
         if (!tbody) return;
 
         try {
+            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            
+            // Load cards from database
+            console.log('🔍 [DEBUG] Loading cards for round:', roundId);
+            const cardsResult = await getRoundCards(roundId);
+            if (cardsResult.success && cardsResult.data) {
+                console.log('✅ [DEBUG] Cards loaded:', cardsResult.data);
+                this.roundCards = cardsResult.data;
+            } else {
+                console.warn('⚠️ [DEBUG] No cards found or error:', cardsResult.error);
+                this.roundCards = [];
+            }
+            
+            // Load approved proposals from database
+            console.log('🔍 [DEBUG] Loading approved proposals for round:', roundId);
+            const proposalsResult = await getApprovedProposals(roundId);
+            if (proposalsResult.success && proposalsResult.data) {
+                console.log('✅ [DEBUG] Approved proposals loaded:', proposalsResult.data);
+                this.approvedProposals = proposalsResult.data;
+            } else {
+                console.warn('⚠️ [DEBUG] No approved proposals found or error:', proposalsResult.error);
+                this.approvedProposals = [];
+            }
+            
             const tableHTML = await this.renderScoringTable();
             tbody.innerHTML = tableHTML;
+            
+            // Save final scores to database
+            if (this.finalGroupTotals) {
+                console.log('💾 Saving final scores to database:', this.finalGroupTotals);
+                
+                const scores = {
+                    'حاکمیت': this.finalGroupTotals.group1,
+                    'بخش خصوصی': this.finalGroupTotals.group2,
+                    'جامعه پژوهشی و فعالین اجتماعی': this.finalGroupTotals.group3
+                };
+                
+                const result = await saveRoundScores(roundId, scores);
+                if (result.success) {
+                    console.log('✅ Final scores saved successfully');
+                } else {
+                    console.error('❌ Failed to save final scores:', result.error);
+                }
+            }
         } catch (error) {
+            console.error('❌ [DEBUG] Error loading table data:', error);
             tbody.innerHTML = '<tr><td colspan="13" style="text-align: center; padding: 2rem; color: red;">خطا در بارگذاری داده‌ها</td></tr>';
         }
     }
@@ -291,12 +363,24 @@ export default class Step5Result extends AbstractStage {
         const saveBtn = document.getElementById('save-effect-card');
         
         if (saveBtn) {
-            saveBtn.addEventListener('click', () => {
+            saveBtn.addEventListener('click', async () => {
                 const selectedValue = select?.value;
                 if (!selectedValue) {
                     showToast('لطفاً یک کارت اثرگذاری انتخاب کنید', { type: 'error' });
                     return;
                 }
+                
+                // Save impact card to database
+                const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+                console.log('🔍 [DEBUG] Saving impact card:', selectedValue, 'for round:', roundId);
+                
+                const result = await saveImpactCard(roundId, selectedValue);
+                if (result.success) {
+                    console.log('✅ [DEBUG] Impact card saved successfully');
+                } else {
+                    console.error('❌ [DEBUG] Failed to save impact card:', result.error);
+                }
+                
                 this.selectedEffectCard = selectedValue;
                 this.showTable = true;
                 // Re-render the stage content
@@ -331,21 +415,25 @@ export default class Step5Result extends AbstractStage {
     }
 
     async loadEffectCards() {
-        // Mock API call for effect cards
-        const mockCards = [
-            { id: 1, name: 'کارت اثرگذاری ۱' },
-            { id: 2, name: 'کارت اثرگذاری ۲' },
-            { id: 3, name: 'کارت اثرگذاری ۳' },
-            { id: 4, name: 'کارت اثرگذاری ۴' },
-            { id: 5, name: 'کارت اثرگذاری ۵' }
-        ];
+        // Load impact cards from database
+        const result = await getImpactCards();
+        
+        if (!result.success || !result.data) {
+            console.error('❌ Failed to load impact cards:', result.error);
+            showToast('خطا در بارگذاری کارت‌های اثرگذاری', { type: 'error' });
+            return;
+        }
+        
+        const impactCards = result.data;
+        console.log('✅ Loaded impact cards:', impactCards);
         
         const select = document.getElementById('effect-card-select');
         if (select) {
-            mockCards.forEach(card => {
+            impactCards.forEach(card => {
                 const option = document.createElement('option');
                 option.value = card.id;
-                option.textContent = card.name;
+                // Show card text or short description
+                option.textContent = `${card.id} - ${card.short || card.text}`;
                 select.appendChild(option);
             });
         }

@@ -265,11 +265,39 @@ router.get('/:id/voting-results', async (req, res) => {
     }
 });
 
-// GET /api/rounds/:id/approved-proposals - Get approved proposals
+// GET /api/rounds/:id/approved-proposals - Get approved proposals for a specific round
 router.get('/:id/approved-proposals', async (req, res) => {
     try {
         const { id } = req.params;
         const approvedProposals = await Vote.getApprovedProposals(id);
+        res.json({ success: true, data: approvedProposals });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// GET /api/rounds/lab/:labId/approved-proposals - Get all approved proposals for a lab
+router.get('/lab/:labId/approved-proposals', async (req, res) => {
+    try {
+        const { labId } = req.params;
+        const sql = `
+            SELECT 
+                rvr.*,
+                p.text as proposal_text,
+                p.short as proposal_short,
+                p.score_innovation,
+                p.score_justice,
+                p.score_sustainability,
+                r.round_number,
+                r.step_name
+            FROM round_voting_results rvr
+            JOIN proposals p ON rvr.proposal_id = p.id
+            JOIN rounds r ON rvr.round_id = r.id
+            WHERE r.lab_id = ? AND rvr.approved = 1
+            ORDER BY r.round_number ASC, rvr.votes_for DESC
+        `;
+        
+        const approvedProposals = await Round.db.all(sql, [labId]);
         res.json({ success: true, data: approvedProposals });
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });

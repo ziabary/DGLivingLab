@@ -16,7 +16,8 @@ body,
 input,
 textarea,
 button,
-select {
+select,
+option {
   font-family: "IranSansX", sans-serif;
   -moz-font-feature-settings: "ss02";
   -webkit-font-feature-settings: "ss02";
@@ -177,10 +178,46 @@ select {
   justify-content: center;
   align-items: center;
   overflow-y: auto;
+  max-height: 58vh;
+  min-height: 200px;
 
   /* Modern scrollbar styling */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+}
+
+/* Story output area styling */
+.story-output {
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 10px;
+  padding: 1.5rem;
+  margin: 1rem 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: right;
+  line-height: 1.8;
+  font-size: 1.1rem;
+  max-height: 400px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.story-output::-webkit-scrollbar {
+  width: 6px;
+}
+
+.story-output::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 3px;
+}
+
+.story-output::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+}
+
+.story-output::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.5);
 }
 
 /* Webkit scrollbar styling for modern browsers */
@@ -383,6 +420,7 @@ select {
 /* Content Module Styles */
 .content-section {
   width: 100%;
+  margin-top: 2rem;
 }
 
 .section-title {
@@ -487,6 +525,7 @@ select.form-input {
 select.form-input option {
   color: #111;
   background-color: #ffffff;
+  text-align: right;
 }
 
 /* Dark mode: override option palette for visibility */
@@ -498,6 +537,7 @@ select.form-input option {
   select.form-input option {
     color: #ffffff;
     background-color: #1e1e1e;
+    text-align: right;
   }
   select.form-input option:checked,
   select.form-input option:hover {

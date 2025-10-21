@@ -1,26 +1,848 @@
+import { CONFIG, shouldUseMockAPI, getApiUrl, logApiCall } from './config.js';
+
 const SUGGESTIONS_KEY = "dgll_suggestions";
 
-export function setSuggestions(suggestions) {
+// API Helper Functions
+async function apiRequest(method, endpoint, data = null) {
+    const url = getApiUrl(endpoint);
+    logApiCall(method, url, data);
+    
+    const options = {
+        method,
+        headers: {
+            'Content-Type': 'application/json',
+        }
+    };
+    
+    if (data && (method === 'POST' || method === 'PUT')) {
+        options.body = JSON.stringify(data);
+    }
+    
+    try {
+        const response = await fetch(url, options);
+        const result = await response.json();
+        
+        if (!response.ok) {
+            throw new Error(result.error || `HTTP ${response.status}`);
+        }
+        
+        return result;
+    } catch (error) {
+        console.error(`API Error (${method} ${endpoint}):`, error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Application State Management using rounds table
+export async function getApplicationState() {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - return null for now
+        return { success: true, data: null };
+    }
+    
+    return await apiRequest('GET', CONFIG.API.ENDPOINTS.STATE);
+}
+
+export async function saveApplicationState(stateData) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - store in localStorage
+        try {
+            localStorage.setItem(CONFIG.APP.STATE_KEY, JSON.stringify(stateData));
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: String(e) };
+        }
+    }
+    
+    // Convert frontend state to rounds table format
+    const currentStep = stateData.stageClass ? stateData.stageClass.toLowerCase().replace('stage', '') : 'welcome';
+    
+    // Determine if this is a round-based step or a stage
+    const isRoundStep = ['step1', 'step2', 'step3', 'step4', 'step5', 'step1intro', 'step2internal', 'step3intergroups', 'step4voting', 'step5result'].includes(currentStep);
+    
+    const roundsStateData = {
+        currentStep: currentStep,
+        stepOrder: stateData.stageOptions?.roundIndex || 0,
+        roundIndex: isRoundStep ? (stateData.roundIndex ?? 0) : null, // Use ?? instead of || to handle 0 properly
+        durationMinutes: (stateData.stageOptions?.durationMinutes || 1800) / 60, // Convert seconds to minutes
+        status: stateData.isTimerRunning ? 'active' : (stateData.isTimerPaused ? 'paused' : 'pending'),
+        startedAt: stateData.timerEndEpochMs ? new Date(stateData.timerEndEpochMs - (stateData.timeRemaining || 0) * 1000).toISOString() : null,
+        pausedAt: stateData.isTimerPaused ? new Date().toISOString() : null,
+        actualDurationSeconds: stateData.timeRemaining || stateData.stageOptions?.durationMinutes || 0
+    };
+    
+    return await apiRequest('POST', CONFIG.API.ENDPOINTS.STATE, { stateData: roundsStateData });
+}
+
+export async function updateApplicationState(stateData) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - store in localStorage
+        try {
+            localStorage.setItem(CONFIG.APP.STATE_KEY, JSON.stringify(stateData));
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: String(e) };
+        }
+    }
+    
+    // Convert frontend state to rounds table format
+    const currentStep = stateData.stageClass ? stateData.stageClass.toLowerCase().replace('stage', '') : 'welcome';
+    
+    // Determine if this is a round-based step or a stage
+    const isRoundStep = ['step1', 'step2', 'step3', 'step4', 'step5', 'step1intro', 'step2internal', 'step3intergroups', 'step4voting', 'step5result'].includes(currentStep);
+    
+    const roundsStateData = {
+        currentStep: currentStep,
+        stepOrder: stateData.stageOptions?.roundIndex || 0,
+        roundIndex: isRoundStep ? (stateData.roundIndex ?? 0) : null, // Use ?? instead of || to handle 0 properly
+        durationMinutes: (stateData.stageOptions?.durationMinutes || 1800) / 60, // Convert seconds to minutes
+        status: stateData.isTimerRunning ? 'active' : (stateData.isTimerPaused ? 'paused' : 'pending'),
+        startedAt: stateData.timerEndEpochMs ? new Date(stateData.timerEndEpochMs - (stateData.timeRemaining || 0) * 1000).toISOString() : null,
+        pausedAt: stateData.isTimerPaused ? new Date().toISOString() : null,
+        actualDurationSeconds: stateData.timeRemaining || stateData.stageOptions?.durationMinutes || 0
+    };
+    
+    // Update existing round (don't create new labs automatically)
+    console.log("updateApplicationState: Calling PUT to update existing round...");
+    console.log("roundsStateData:", roundsStateData);
+    return await apiRequest('PUT', CONFIG.API.ENDPOINTS.STATE, { stateData: roundsStateData });
+}
+
+export async function clearApplicationState() {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - clear localStorage
+        try {
+            localStorage.removeItem(CONFIG.APP.STATE_KEY);
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: String(e) };
+        }
+    }
+    
+    return await apiRequest('DELETE', CONFIG.API.ENDPOINTS.STATE);
+}
+
+// Event Cards API
+export async function getEventCards() {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - return mock event cards
+        const mockEvents = [];
+        for (let i = 1; i <= 20; i++) {
+            mockEvents.push({
+                id: i,
+                text: `متن کامل واقعه ${i} - توضیحات و جزئیات این واقعه...`,
+                short: `خلاصه واقعه ${i}`,
+                justice: (i % 5) + 1,
+                innovation: (i % 7) + 1,
+                sustainability: (i % 3) + 1
+            });
+        }
+        return { success: true, data: mockEvents };
+    }
+    
+    return await apiRequest('GET', '/api/cards/events');
+}
+
+// Save event card for a round
+export async function saveEventCard(roundId, eventCardId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true };
+    }
+    
+    try {
+        const response = await fetch(`/api/rounds/${roundId}/draw-event-card`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ eventCardId })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error saving event card:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Get all impact cards
+export async function getImpactCards() {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - return mock impact cards
+        const mockImpacts = [];
+        for (let i = 1; i <= 20; i++) {
+            mockImpacts.push({
+                id: i,
+                text: `متن کامل کارت اثرگذاری ${i} - توضیحات و جزئیات این کارت...`,
+                short: `خلاصه کارت اثرگذاری ${i}`,
+                impact_justice: (i % 5) - 2,
+                impact_innovation: (i % 7) - 3,
+                impact_sustainability: (i % 3) - 1
+            });
+        }
+        return { success: true, data: mockImpacts };
+    }
+    
+    return await apiRequest('GET', '/api/cards/impacts');
+}
+
+// Save impact card for a round
+export async function saveImpactCard(roundId, impactCardId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true };
+    }
+    
+    try {
+        const response = await fetch(`/api/rounds/${roundId}/draw-impact-card`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ impactCardId })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error saving impact card:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Get all cards (event, impact, society) for a round
+export async function getRoundCards(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, cards: [] };
+    }
+    
+    try {
+        const response = await fetch(`/api/rounds/${roundId}/cards`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching round cards:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Story Generation API with streaming support
+export async function generateStory({
+    roundNumber,
+    stage,
+    eventCardId,
+    impactCardId,
+    approvedProposals,
+    previousStories,
+    reporters,
+    publics,
+    roundId
+}, onChunk = null) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation - return mock story based on stage
+        let mockStory = '';
+        if (stage === 'step2intro') {
+            mockStory = `داستانک دور ${roundNumber} بر اساس واقعه ${eventCardId}\nخبرنگاران: ${reporters?.join('، ') || 'نام‌های خبرنگاران'}\nنمایندگان: ${publics?.join('، ') || 'نام‌های نمایندگان'}`;
+        } else if (stage === 'step5result') {
+            mockStory = `تحلیل نتایج دور ${roundNumber}\nکارت واقعه: ${eventCardId}\n${impactCardId ? `کارت اثرگذاری: ${impactCardId}` : ''}\n${approvedProposals ? `پیشنهادهای مصوب: ${approvedProposals}` : ''}`;
+        } else if (stage === 'finalresult') {
+            mockStory = `نتیجه نهایی بازی - دور ${roundNumber}\n${eventCardId ? `کارت واقعه نهایی: ${eventCardId}` : ''}\n${impactCardId ? `کارت اثرگذاری نهایی: ${impactCardId}` : ''}\n${approvedProposals ? `پیشنهادهای نهایی: ${approvedProposals}` : ''}`;
+        }
+        
+        // Simulate streaming for mock
+        if (onChunk) {
+            const words = mockStory.split(' ');
+            let currentStory = '';
+            for (let i = 0; i < words.length; i++) {
+                currentStory += words[i] + ' ';
+                onChunk(currentStory);
+                await new Promise(resolve => setTimeout(resolve, 100)); // Simulate streaming delay
+            }
+        }
+        
+        return { success: true, data: mockStory };
+    }
+    
+    // Call the streaming API endpoint
+    try {
+        const response = await fetch('/api/stories/generate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                roundNumber,
+                stage,
+                eventCardId,
+                impactCardId,
+                approvedProposals,
+                previousStories,
+                reporters,
+                publics,
+                roundId
+            })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        console.log('🔍 [DEBUG] Response status:', response.status);
+        console.log('🔍 [DEBUG] Response headers:', response.headers);
+        
+        // Read the streaming response as plain text (backend already parsed SSE)
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let story = '';
+        
+        console.log('🔍 [DEBUG] Starting to read stream...');
+        
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+                console.log('✅ [DEBUG] Stream reading completed');
+                break;
+            }
+            
+            const chunk = decoder.decode(value, { stream: true });
+            console.log('📦 [DEBUG] Raw chunk received:', chunk);
+            
+            if (chunk.trim()) {
+                story += chunk;
+                console.log('📝 [DEBUG] Story so far:', story.substring(0, 100) + '...');
+                
+                // Call the onChunk callback if provided
+                if (onChunk) {
+                    console.log('📤 [DEBUG] Calling onChunk with story length:', story.length);
+                    onChunk(story);
+                }
+            }
+        }
+        
+        return { success: true, data: story };
+    } catch (error) {
+        console.error('Story generation error:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Suggestions Management
+export async function setSuggestions(suggestions, roundId = null) {
+  if (shouldUseMockAPI()) {
+    try {
+      const payload = Array.isArray(suggestions) ? suggestions : [];
+      localStorage.setItem(SUGGESTIONS_KEY, JSON.stringify(payload));
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: String(e) };
+    }
+  }
+  
+  // Save to database
   try {
-    const payload = Array.isArray(suggestions) ? suggestions : [];
-    localStorage.setItem(SUGGESTIONS_KEY, JSON.stringify(payload));
-    return { success: true };
-  } catch (e) {
-    return { success: false, error: String(e) };
+    const proposalIds = suggestions.map(s => s.id || s);
+    const response = await fetch('/api/suggestions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ roundId, proposalIds })
+    });
+    
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    
+    return await response.json();
+  } catch (error) {
+    console.error('Error saving suggestions:', error);
+    return { success: false, error: error.message };
   }
 }
 
-export function getSuggestions() {
+export async function getSuggestions(roundId = null) {
+  if (shouldUseMockAPI()) {
+    try {
+      const raw = localStorage.getItem(SUGGESTIONS_KEY);
+      const data = raw ? JSON.parse(raw) : [];
+      return { success: true, suggestions: data };
+    } catch (e) {
+      return { success: false, error: String(e), suggestions: [] };
+    }
+  }
+  
+  // Get from database
+  if (!roundId) {
+    console.warn('No roundId provided for getSuggestions');
+    return { success: false, error: 'Round ID is required', suggestions: [] };
+  }
+  
   try {
-    const raw = localStorage.getItem(SUGGESTIONS_KEY);
-    const data = raw ? JSON.parse(raw) : [];
-    return { success: true, suggestions: data };
-  } catch (e) {
-    return { success: false, error: String(e), suggestions: [] };
+    const response = await fetch(`/api/suggestions/${roundId}`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
+    
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    
+    const result = await response.json();
+    
+    // Transform to match expected format
+    if (result.success && result.suggestions) {
+      const formatted = result.suggestions.map(s => ({
+        id: s.proposal_id,
+        text: s.text || `پیشنهاد شماره ${s.proposal_id}`, // متن کامل
+        short: s.short || s.text || `پیشنهاد شماره ${s.proposal_id}`, // خلاصه
+        description: s.short || s.text || `پیشنهاد شماره ${s.proposal_id}`, // برای سازگاری با کد قدیمی
+        score_innovation: s.score_innovation || 0,
+        score_justice: s.score_justice || 0,
+        score_sustainability: s.score_sustainability || 0
+      }));
+      return { success: true, suggestions: formatted };
+    }
+    
+    return result;
+  } catch (error) {
+    console.error('Error getting suggestions:', error);
+    return { success: false, error: error.message, suggestions: [] };
   }
 }
 
-// Mock API for scoring data
+// News API functions
+export async function getNews(roundId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            news: [
+                { name: 'خبرنگار ۱', items: ['هنوز خبری گزارش نکرده است'] },
+                { name: 'خبرنگار ۲', items: ['هنوز خبری گزارش نکرده است'] },
+                { name: 'خبرنگار ۳', items: ['هنوز خبری گزارش نکرده است'] }
+            ]
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/news?roundId=${roundId}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching news:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function addNews(roundId, reporterName, content) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, news: { id: Date.now(), roundId, reporterName, content } };
+    }
+    
+    try {
+        const response = await fetch('/api/news', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ roundId, reporterName, content })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error adding news:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Participants API functions
+export async function addParticipants(roundId, reporters, publics) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, participants: [...reporters.map(name => ({ name, role: 'reporter' })), ...publics.map(name => ({ name, role: 'public' }))] };
+    }
+    
+    try {
+        const response = await fetch('/api/participants', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ roundId, reporters, publics })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error adding participants:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getParticipants(roundId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            participants: [
+                { name: 'خبرنگار ۱', role: 'reporter' },
+                { name: 'خبرنگار ۲', role: 'reporter' },
+                { name: 'خبرنگار ۳', role: 'reporter' },
+                { name: 'نماینده ۱', role: 'public' },
+                { name: 'نماینده ۲', role: 'public' },
+                { name: 'نماینده ۳', role: 'public' }
+            ]
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/participants/${roundId}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching participants:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getGroupedParticipants(roundId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            data: {
+                reporters: ['خبرنگار ۱', 'خبرنگار ۲', 'خبرنگار ۳'],
+                publics: ['نماینده ۱', 'نماینده ۲', 'نماینده ۳']
+            }
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/participants/${roundId}/grouped`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching grouped participants:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getReporters(roundId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            reporters: ['خبرنگار ۱', 'خبرنگار ۲', 'خبرنگار ۳']
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/participants/${roundId}/reporters`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching reporters:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Player Profiles API functions
+export async function savePlayerProfiles(roundId, players) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, players: players };
+    }
+    
+    try {
+        const response = await fetch('/api/players', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ roundId, players })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error saving player profiles:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getPlayerProfiles(roundId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            players: []
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/players/${roundId}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching player profiles:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function searchPlayerNames(query) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            names: []
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/players/names/search?q=${encodeURIComponent(query)}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error searching player names:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getAllSubgroups() {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            data: [
+                { id: 1, name: 'تقنینی', group_name: 'حاکمیت' },
+                { id: 2, name: 'اجرایی', group_name: 'حاکمیت' },
+                { id: 3, name: 'قضایی', group_name: 'حاکمیت' }
+            ]
+        };
+    }
+    
+    try {
+        const response = await fetch('/api/subgroups', {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching subgroups:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Voting API functions
+export async function saveVotingResults(roundId, votingData) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true };
+    }
+    
+    try {
+        const response = await fetch('/api/votes/round/' + roundId, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ votes: votingData })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error saving voting results:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getVotingResults(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, results: [] };
+    }
+    
+    try {
+        const response = await fetch(`/api/votes/round/${roundId}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching voting results:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getApprovedProposals(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, proposals: [] };
+    }
+    
+    try {
+        const response = await fetch(`/api/votes/round/${roundId}/approved`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching approved proposals:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Get player scores for final result
+export async function getPlayerScores(labId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, players: [] };
+    }
+    
+    return await apiRequest('GET', `/api/scores/players/${labId}`);
+}
+
+// Get group scores for all rounds
+export async function getGroupScores(labId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, rounds: [] };
+    }
+    
+    return await apiRequest('GET', `/api/scores/groups/${labId}`);
+}
+
+// Save final scores for a round
+export async function saveRoundScores(roundId, scores) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true };
+    }
+    
+    return await apiRequest('POST', `/api/scores/round/${roundId}`, { scores });
+}
+
+// Mock API for scoring data (deprecated - kept for backward compatibility)
 export async function getRawScores() {
   // Mock مصوبه scores
   await new Promise((r) => setTimeout(r, 200));
@@ -164,4 +986,72 @@ export async function getUserScores() {
         success: true,
         data: usersWithScores
     };
+}
+
+// Save event action for a round (civil protest, strike, support rally)
+export async function saveEventAction(roundId, actionData) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        console.log('📝 [MOCK] Saving event action:', { roundId, actionData });
+        return { success: true, data: actionData };
+    }
+    
+    return await apiRequest('POST', `/api/event-actions/${roundId}`, actionData);
+}
+
+// Get event actions for a round
+export async function getEventActions(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, data: [] };
+    }
+    
+    return await apiRequest('GET', `/api/event-actions/${roundId}`);
+}
+
+// Save a generated story
+export async function saveStory(roundId, stage, storyText) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        console.log('📝 [MOCK] Saving story:', { roundId, stage, storyText: storyText.substring(0, 100) + '...' });
+        return { success: true };
+    }
+    
+    return await apiRequest('POST', '/api/stories/save', { roundId, stage, storyText });
+}
+
+// Get previous round stories for the same lab
+export async function getPreviousStories(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, data: [] };
+    }
+    
+    return await apiRequest('GET', `/api/stories/previous/${roundId}`);
+}
+
+// Get previous round approved proposals for the same lab
+export async function getPreviousApprovedProposals(labId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, data: [] };
+    }
+    
+    try {
+        const response = await fetch(`/api/rounds/lab/${labId}/approved-proposals`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching previous approved proposals:', error);
+        return { success: false, error: error.message };
+    }
 }

@@ -1,4 +1,7 @@
 // News Module - Dynamic news loading and display
+import { getNews, addNews } from './api.js';
+import { showToast } from './toast.js';
+
 export class NewsModule {
     constructor() {
         this.newsContainer = null;
@@ -12,9 +15,12 @@ export class NewsModule {
         // multi-lane state
         this.lanes = [];
         this.laneStates = [];
+        this.currentRoundId = null;
         
         this.initializeElements();
-        this.loadMockNews();
+        this.setupAddNewsModal();
+        // Don't load mock news anymore - will be loaded from database via API
+        // this.loadMockNews();
 
         // Recalculate on resize to keep speed constant and content continuous
         window.addEventListener('resize', () => {
@@ -46,17 +52,109 @@ export class NewsModule {
         }
     }
 
-    // Mock API function - replace with real API call later
+    setupAddNewsModal() {
+        // Create modal HTML
+        const modalHTML = `
+            <div id="add-news-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10000; justify-content:center; align-items:center;">
+                <div style="background:#1a1a2e; border-radius:15px; padding:2rem; max-width:500px; width:90%; box-shadow:0 10px 40px rgba(0,0,0,0.5);">
+                    <h3 id="modal-reporter-name" style="color:#fff; margin-bottom:1rem; text-align:center;"></h3>
+                    <textarea id="news-content-input" placeholder="متن خبر را وارد کنید..." style="width:100%; min-height:150px; padding:1rem; border-radius:10px; border:1px solid #444; background:#2a2a3e; color:#fff; font-family:inherit; font-size:1rem; resize:vertical;" dir="rtl"></textarea>
+                    <div style="display:flex; gap:1rem; margin-top:1rem; justify-content:center;">
+                        <button id="submit-news-btn" class="btn btn--primary" style="flex:1;">ثبت خبر</button>
+                        <button id="cancel-news-btn" class="btn btn--secondary" style="flex:1;">انصراف</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        // Add modal to body
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+        
+        // Setup event listeners
+        const modal = document.getElementById('add-news-modal');
+        const submitBtn = document.getElementById('submit-news-btn');
+        const cancelBtn = document.getElementById('cancel-news-btn');
+        const input = document.getElementById('news-content-input');
+        
+        cancelBtn.addEventListener('click', () => {
+            modal.style.display = 'none';
+            input.value = '';
+        });
+        
+        submitBtn.addEventListener('click', () => this.submitNews());
+        
+        // Close on background click
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modal.style.display = 'none';
+                input.value = '';
+            }
+        });
+    }
+
+    showAddNewsModal(reporterName) {
+        if (!this.currentRoundId) {
+            showToast('لطفاً ابتدا دور بازی را شروع کنید', { type: 'error' });
+            return;
+        }
+        
+        const modal = document.getElementById('add-news-modal');
+        const reporterNameEl = document.getElementById('modal-reporter-name');
+        const input = document.getElementById('news-content-input');
+        
+        reporterNameEl.textContent = `افزودن خبر برای ${reporterName}`;
+        modal.dataset.reporterName = reporterName;
+        modal.style.display = 'flex';
+        input.focus();
+    }
+
+    async submitNews() {
+        const modal = document.getElementById('add-news-modal');
+        const input = document.getElementById('news-content-input');
+        const content = input.value.trim();
+        const reporterName = modal.dataset.reporterName;
+        
+        if (!content) {
+            showToast('لطفاً متن خبر را وارد کنید', { type: 'error' });
+            return;
+        }
+        
+        if (!this.currentRoundId) {
+            showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
+            return;
+        }
+        
+        try {
+            const result = await addNews(this.currentRoundId, reporterName, content);
+            
+            if (result.success) {
+                showToast('خبر با موفقیت ثبت شد', { type: 'success' });
+                modal.style.display = 'none';
+                input.value = '';
+                
+                // Reload news
+                await this.loadNewsFromAPI(this.currentRoundId);
+            } else {
+                showToast('خطا در ثبت خبر: ' + result.error, { type: 'error' });
+            }
+        } catch (error) {
+            console.error('Error submitting news:', error);
+            showToast('خطا در ثبت خبر', { type: 'error' });
+        }
+    }
+
+    // Mock API function - deprecated, now using real API
     async loadMockNews() {
+        console.warn('loadMockNews is deprecated. Use loadNewsFromAPI instead.');
         try {
             // Simulate API call delay
             await new Promise(resolve => setTimeout(resolve, 500));
             
-            // Mock per-lane news object
+            // Mock per-lane news object - only used as fallback
             this.newsItems = {
-                "مهران ضیابری": [],
-                "علی‌اصغر قرتاصی": ["این یک خبر نممونه سن نابا قان ثکق نمکن","نش صثق صقتث ثقتاضقهجقعص۹۸ ص نقصممنصت صصق", "منتشنسنپدبهص صثخقاص تص صق صا فخصقه"],
-                "مونا دریابادی": ["خبر ۱", "خبر ۲", "خبر ۳"],
+                "خبرنگار ۱": ["هنوز خبری گزارش نکرده است"],
+                "خبرنگار ۲": ["هنوز خبری گزارش نکرده است"],
+                "خبرنگار ۳": ["هنوز خبری گزارش نکرده است"],
             };
             this.updateDisplay();
         } catch (error) {
@@ -69,28 +167,37 @@ export class NewsModule {
             this.updateDisplay();
         }
     }
-    // Real API function (mocked for now)
-    async loadNewsFromAPI() {
+    // Real API function
+    async loadNewsFromAPI(roundId) {
         try {
-            const response = await fetch('/api/news', { cache: 'no-store' });
-            const data = await response.json();
-            // Expected: { success: true, news: [ { name: string, items: string[] }, ... ] }
-            if (!data || !data.success || !Array.isArray(data.news)) throw new Error('Invalid payload');
-            const lanes = [];
-            for (let i = 0; i < 3; i++) {
-                const rep = data.news[i];
-                const items = rep && Array.isArray(rep.items) && rep.items.length ? rep.items : ["هنوز خبری گزارش نکرده است"];
-                lanes[i] = items;
-                // Also update label if present
-                const labelEl = document.querySelector(`.news-lane:nth-child(${i+1}) .news-label`);
-                if (labelEl && rep && rep.name) labelEl.textContent = rep.name;
+            if (!roundId) {
+                console.warn('No round ID provided, skipping news load');
+                return;
             }
-            this.newsItems = lanes;
+            
+            this.currentRoundId = roundId;
+            console.log('🔍 Loading news for round:', roundId);
+            
+            const data = await getNews(roundId);
+            
+            if (!data || !data.success || !Array.isArray(data.news)) {
+                throw new Error('Invalid news data');
+            }
+            
+            console.log('✅ News loaded:', data.news);
+            
+            // Convert array to object format
+            this.newsItems = {};
+            data.news.forEach(reporter => {
+                this.newsItems[reporter.name] = reporter.items.length > 0 ? reporter.items : ['هنوز خبری گزارش نکرده است'];
+            });
+            
+            // Update display with reporter names
             this.updateDisplay();
             
         } catch (error) {
-            console.error('API Error:', error);
-            // Keep current items; do not overwrite smooth scroll
+            console.error('❌ Error loading news from API:', error);
+            // Keep current items on error
         }
     }
 
@@ -103,7 +210,15 @@ export class NewsModule {
             const reporterNames = Object.keys(this.newsItems);
             const reporter = reporterNames[laneIdx] || `خبرنگار ${laneIdx+1}`;
             const labelEl = laneEl.parentElement && laneEl.parentElement.querySelector('.news-label');
-            if (labelEl) labelEl.textContent = reporter;
+            if (labelEl) {
+                labelEl.textContent = reporter;
+                // Make label clickable
+                labelEl.style.cursor = 'pointer';
+                labelEl.style.textDecoration = 'underline';
+                labelEl.title = 'برای افزودن خبر کلیک کنید';
+                // Remove old listeners and add new one
+                labelEl.onclick = () => this.showAddNewsModal(reporter);
+            }
             const itemsArr = Array.isArray(this.newsItems[reporter]) ? this.newsItems[reporter] : [];
             const containerW = laneEl.clientWidth || laneEl.offsetWidth || 0;
             if (!containerW) return; // layout not ready; will be retried by observer
@@ -261,8 +376,11 @@ export class NewsModule {
     applyTrackTransforms() {}
 
     // Refresh news from API
-    async refreshNews() {
-        await this.loadNewsFromAPI();
+    async refreshNews(roundId) {
+        if (roundId) {
+            this.currentRoundId = roundId;
+        }
+        await this.loadNewsFromAPI(this.currentRoundId);
         this.startNewsCycle();
     }
 

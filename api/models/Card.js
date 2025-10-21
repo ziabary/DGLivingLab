@@ -34,6 +34,15 @@ class Card extends BaseModel {
         }
     }
 
+    async getEventCardById(id) {
+        const sql = 'SELECT * FROM event_cards WHERE id = ?';
+        try {
+            return await this.db.get(sql, [id]);
+        } catch (error) {
+            throw new Error(`Error getting event card by id: ${error.message}`);
+        }
+    }
+
     async getRandomEventCard(roundId) {
         // Get event cards that haven't been used in this lab yet
         const sql = `
@@ -84,6 +93,15 @@ class Card extends BaseModel {
             return await this.db.all(sql);
         } catch (error) {
             throw new Error(`Error getting impact cards: ${error.message}`);
+        }
+    }
+
+    async getImpactCardById(id) {
+        const sql = 'SELECT * FROM impact_cards WHERE id = ?';
+        try {
+            return await this.db.get(sql, [id]);
+        } catch (error) {
+            throw new Error(`Error getting impact card by id: ${error.message}`);
         }
     }
 
