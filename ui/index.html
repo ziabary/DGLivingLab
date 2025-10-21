@@ -9,6 +9,18 @@
     <link rel="preconnect" href="/fonts/IranSansX/fontinran.css">
     
     <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* Timer status classes for viewer */
+        .timer-display.running {
+            color: #27ae60;
+        }
+        .timer-display.paused {
+            color: #f39c12;
+        }
+        .timer-display.stopped {
+            color: #95a5a6;
+        }
+    </style>
 </head>
 <body>
     <!-- Sticky Header -->
@@ -40,18 +52,10 @@
                     <!-- Right side - Stage Info -->
                     <div class="timer-right">
                         <div id="timer-title" class="stage-title">عنوان مرحله</div>
-                        <div class="timer-controls">
-                            <button id="timer-control-btn" class="timer-btn start-btn btn" title="شروع">
-                                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
-                                    <path d="M8 5v14l11-7z"/>
-                                </svg>
-                                <span class="btn-text">شروع</span>
-                            </button>
-                        </div>
                     </div>
-                    <!-- Left side - Timer -->
+                    <!-- Left side - Timer (read-only in viewer) -->
                     <div class="timer-left">
-                        <div id="timer-display" class="timer-display">00:00</div>
+                        <div id="timer-display" class="timer-display stopped">00:00</div>
                     </div>
 
                 </div>

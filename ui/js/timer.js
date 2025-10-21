@@ -28,13 +28,17 @@ export class Timer {
     }
 
     bindEvents() {
-        // Global keyboard events
+        // Global keyboard events - DISABLED to prevent accidental activation
+        // Keeping the code commented for reference
+        /*
         document.addEventListener('keydown', (event) => {
             if (event.code === 'Space' && this.isRunning) {
                 event.preventDefault();
                 this.toggleTimer();
             }
         });
+        */
+        // Note: Timer can only be controlled by direct button clicks now
     }
 
     render(title = 'تایمر فعال') {
@@ -45,7 +49,17 @@ export class Timer {
 
         // Bind button event if not already bound
         if (this.controlButton && !this.controlButton.hasAttribute('data-bound')) {
-            this.controlButton.addEventListener('click', () => this.toggleTimer());
+            this.controlButton.addEventListener('click', (event) => {
+                // Guard: Only respond to actual mouse clicks, not keyboard events
+                // event.detail === 0 usually means keyboard activation (Enter/Space)
+                // We want to prevent accidental timer activation from keyboard
+                if (event.detail === 0) {
+                    console.log('Timer button: Keyboard activation prevented');
+                    event.preventDefault();
+                    return;
+                }
+                this.toggleTimer();
+            });
             this.controlButton.setAttribute('data-bound', 'true');
         }
 
@@ -171,12 +185,18 @@ export class Timer {
     }
 
     toggleTimer() {
+        console.log('toggleTimer called, buttonState:', this.buttonState);
         if (this.buttonState === 'start') {
             this.startTimer();
         } else if (this.buttonState === 'pause') {
             this.pauseTimer();
         } else if (this.buttonState === 'resume') {
             this.resumeTimer();
+        }
+        
+        // Update status class after toggle (for control panel)
+        if (window.controlApp && typeof window.controlApp.updateTimerStatusClass === 'function') {
+            window.controlApp.updateTimerStatusClass();
         }
     }
 

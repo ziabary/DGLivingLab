@@ -111,9 +111,18 @@ class ControlPanelApp {
         this.newsModule = null; // Control panel doesn't need news module initially
         
         // Set up event handlers for state changes
-        this.timer.onPause = () => this.persistState(true);
-        this.timer.onResume = () => this.persistState(true);
-        this.timer.onFinish = () => this.persistState(true);
+        this.timer.onPause = () => {
+            this.updateTimerStatusClass();
+            this.persistState(true);
+        };
+        this.timer.onResume = () => {
+            this.updateTimerStatusClass();
+            this.persistState(true);
+        };
+        this.timer.onFinish = () => {
+            this.updateTimerStatusClass();
+            this.persistState(true);
+        };
         
         // Check database for state
         console.log("=== Initialization: Checking database for state ===");
@@ -199,6 +208,9 @@ class ControlPanelApp {
             btn.style.display = stage.shouldShowTimerButton() ? "" : "none";
         }
         
+        // Update timer display status class
+        this.updateTimerStatusClass();
+        
         // Hide timer container for FinalResultStage
         const timerContainer = document.querySelector('.timer-container');
         if (timerContainer) {
@@ -212,6 +224,23 @@ class ControlPanelApp {
         // Persist state on stage change
         if (!savedDuringAutoStart) {
             this.persistState();
+        }
+    }
+    
+    updateTimerStatusClass() {
+        const timerDisplay = document.getElementById('timer-display');
+        if (timerDisplay) {
+            // Remove all status classes
+            timerDisplay.classList.remove('running', 'paused', 'stopped');
+            
+            // Add appropriate class based on timer state
+            if (this.timer.isRunning) {
+                timerDisplay.classList.add('running');
+            } else if (this.timer.isPaused) {
+                timerDisplay.classList.add('paused');
+            } else {
+                timerDisplay.classList.add('stopped');
+            }
         }
     }
     

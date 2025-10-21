@@ -17,8 +17,8 @@ export class App {
     constructor() {
         this.timer = null;
         this.newsModule = null;
-    this.currentStage = null;
-    this.roundIndex = 0; // 0..2
+        this.currentStage = null;
+        this.roundIndex = 0; // 0..2
         this.currentRoundId = 1; // Database round ID (will be set based on roundIndex + 1 or from state)
         this.labId = null; // Lab ID from database
         this.lastPersistedState = null; // Track last persisted state to avoid unnecessary saves
@@ -31,17 +31,12 @@ export class App {
     }
 
     async initialize() {
-    console.log("DG-LivingLab App initialized");
+    console.log("DG-LivingLab App initialized (Viewer Mode)");
         
-        // Initialize timer module
+        // Initialize timer module (read-only in viewer mode)
         this.timer = new Timer();
-        // Remove automatic persistence - only save on meaningful events
-        // this.timer.setOnTick((state) => this.persistState());
-        
-        // Set up event handlers for meaningful state changes
-        this.timer.onPause = () => this.persistState(true);
-        this.timer.onResume = () => this.persistState(true);
-        this.timer.onFinish = () => this.persistState(true);
+        // Viewer mode: no persistence, no event handlers
+        // Timer state is read from server
         
         // Initialize news module
         this.newsModule = new NewsModule();
@@ -253,12 +248,6 @@ export class App {
       }
     }
 
-    // Toggle timer button visibility
-    const btn = document.getElementById("timer-control-btn");
-    if (btn) {
-      btn.style.display = stage.shouldShowTimerButton() ? "" : "none";
-    }
-
     // Hide timer container for FinalResultStage (keep content area visible)
     const timerContainer = document.querySelector('.timer-container');
     if (timerContainer) {
@@ -371,6 +360,22 @@ export class App {
         return;
       }
       
+      // Update timer display with status classes
+      const timerDisplay = document.getElementById('timer-display');
+      if (timerDisplay) {
+        // Remove all status classes
+        timerDisplay.classList.remove('running', 'paused', 'stopped');
+        
+        // Add appropriate class based on server status
+        if (serverState.status === 'active') {
+          timerDisplay.classList.add('running');
+        } else if (serverState.status === 'paused') {
+          timerDisplay.classList.add('paused');
+        } else {
+          timerDisplay.classList.add('stopped');
+        }
+      }
+      
       // Check if timer state changed
       if (this.timer) {
         const serverRunning = serverState.status === 'active';
@@ -395,6 +400,20 @@ export class App {
         } else if (!serverRunning && !serverPaused && this.timer.isRunning) {
           console.log("🔄 Timer stopped on server");
           this.timer.stopTimer();
+        }
+        
+        // Sync remaining time from server
+        if (serverRunning || serverPaused) {
+          const serverTimeRemaining = serverState.startedAt ? 
+            Math.max(0, Math.floor((new Date(serverState.startedAt).getTime() + (serverState.actualDurationSeconds * 1000) - Date.now()) / 1000)) : 
+            serverState.actualDurationSeconds;
+          
+          // Update display if there's a significant difference (more than 2 seconds)
+          if (Math.abs(this.timer.timeRemaining - serverTimeRemaining) > 2) {
+            console.log("🔄 Syncing time from server:", serverTimeRemaining);
+            this.timer.timeRemaining = serverTimeRemaining;
+            this.timer.render();
+          }
         }
       }
     } catch (error) {

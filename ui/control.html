@@ -127,11 +127,75 @@
         .logout-btn:hover {
             background: rgba(255,255,255,0.3);
         }
-        #main-content {
-            padding-top: 10px;
-            min-height: calc(100vh - 70px);
-            padding-bottom: 10px;
-        }
+         #main-content {
+             padding-top: 10px;
+             min-height: calc(100vh - 70px);
+             padding-bottom: 10px;
+         }
+ 
+         /* Control panel timer layout - timer-left children in horizontal row */
+         .control-panel .timer-left {
+             display: flex !important;
+             flex-direction: row !important;
+             align-items: center;
+             justify-content: space-between;
+         }
+         
+         .control-panel .timer-display {
+             flex: 1;
+             text-align: center;
+             font-size: 2.5rem;
+         }
+         
+         .control-panel .timer-controls {
+             flex: 0 0 auto;
+             display: flex;
+             align-items: center;
+             margin-right: 0;
+         }
+         
+         .control-panel .stage-title {
+             font-size: 1.5rem;
+         }
+         
+         .intro-content{
+             font-size: 1.5rem;
+         }
+         .intro-content p {
+             font-size: 1.5rem;
+         }
+         .intro-content ul {
+             font-size: 1.5rem;
+         }
+         .intro-content li {
+             font-size: 1.5rem;
+         }
+         
+         /* Timer status classes for viewer */
+         .timer-display.running {
+             color: #27ae60;
+         }
+         .timer-display.paused {
+             color: #f39c12;
+         }
+         .timer-display.stopped {
+             color: #95a5a6;
+         }
+
+         #timer-display{
+            font-size: 2.5rem;
+         }
+
+         .timer-container {
+            max-height: 100px;
+         }
+
+         #timer-title {
+            font-size: 1.5rem;
+         }
+
+         .timer-controls {margin-top: 0;}
+
     </style>
 </head>
 <body class="control-panel">
@@ -184,6 +248,10 @@
                     <!-- Right side - Stage Info -->
                     <div class="timer-right">
                         <div id="timer-title" class="stage-title">عنوان مرحله</div>
+                    </div>
+                    <!-- Left side - Timer -->
+                    <div class="timer-left">
+                        <div id="timer-display" class="timer-display">00:00</div>
                         <div class="timer-controls">
                             <button id="timer-control-btn" class="timer-btn start-btn btn" title="شروع">
                                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
@@ -192,10 +260,6 @@
                                 <span class="btn-text">شروع</span>
                             </button>
                         </div>
-                    </div>
-                    <!-- Left side - Timer -->
-                    <div class="timer-left">
-                        <div id="timer-display" class="timer-display">00:00</div>
                     </div>
 
                 </div>
