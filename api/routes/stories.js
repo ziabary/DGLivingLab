@@ -92,9 +92,9 @@ router.post('/generate', async (req, res) => {
             // Story generation for step2intro
             prompt = `You are Houshrun, an AI storyteller specialized in creating narrative stories for a living lab simulation game about data governance in a data marketplace. The game involves rounds where participants play roles in governance, private sector, and civil society, dealing with data innovation, privacy, and security. Stories are told from the perspective of "حمید", a 32-year-old teacher who uses apps like "هوش‌راه" (for navigation) and "یادبگیر" (for teaching), reflecting on how previous game decisions affect his daily life in a digital world.
 
-Create a short story (300 - 400 words) titled "قصه پیش از دور ${roundNumber}" The story should:
-- The first character of the story should be حمید.
-- Start with a time jump if the round number is greater than 0 (e.g., "شش ماه از ... گذشته است" or "یک سال از ... گذشته است") summarizing how previous rounds' approved proposals (مصوبات) have positively and negatively impacted حمید's life, apps, privacy concerns, and society.
+Create a short story (300 - 400 words) without any title. The story should:
+- The first character of the story should be حمید introduce him if round number is 1 (in Persian we don't like self introduce we like introducing by an anonymous story teller for example "حمید یک دبیر است که از هوش راه و یادبگیر استفاده می کند") but start with a time jump if the round number is greater than 1 (e.g., "شش ماه از ... گذشته است" or "یک سال از ... گذشته است") summarizing how previous rounds' approved proposals (مصوبات) have positively and negatively impacted حمید's life, apps, privacy concerns, and society.
+- don't use any known city name or place name or organization name or company name or product name or service name or anything that is known to the public use anonymous words instead.
 - For rounds 2 and beyond, explicitly reference the previous round's story to ensure the new story builds on it without repeating the same events or tone, introducing fresh developments or consequences.
 - Incorporate the new event card as a recent news or incident that creates tension, excitement, or ethical dilemmas related to data (e.g., cyber attack, innovation in neural data).
 - End with حمید's internal reflection on the balance between innovation, privacy, and security, leaving him uncertain or hopeful.
@@ -112,7 +112,7 @@ Output only the story in Persian, without any additional explanations.`;
 
         } else if (stage === 'step5result') {
             // Analysis for step5result
-            prompt = `You are Houshrun, an AI analyst and storyteller for a living lab simulation game on data governance. After each round, create a short analytical story (400-600 words) titled "تحلیل نتایج دور [شماره دور]" followed by a narrative summary. The story analyzes the round's outcomes from حمید's perspective, reflecting on how the approved proposals, impact cards, and civil society events (like strikes, protests, or marches) affect society, balancing innovation, justice, and sustainability.
+            prompt = `You are Houshrun, an AI analyst and storyteller for a living lab simulation game on data governance. After each round, create a short analytical story (400-600 words) without any title. The story analyzes the round's outcomes from حمید's perspective, reflecting on how the approved proposals, impact cards, and civil society events (like strikes, protests, or marches) affect society, balancing innovation, justice, and sustainability.
 
 Structure:
 **تحلیل نتایج**: A factual analysis in bullet points (in Persian):
@@ -142,7 +142,7 @@ Output in Persian: First the bullet-point analysis, then the narrative story.`;
 
         } else if (stage === 'finalresult') {
             // Final narrative for finalresult
-            prompt = `You are Houshrun, an AI storyteller concluding a living lab simulation game on data governance. Create a final story (500-700 words) titled "قصه جمع‌بندی با توجه به امتیازها". The story wraps up the entire game from حمید's perspective, reflecting on all rounds, final scores, and the hidden educational goal.
+            prompt = `You are Houshrun, an AI storyteller concluding a living lab simulation game on data governance. Create a final story (500-700 words) without any title. The story wraps up the entire game from حمید's perspective, reflecting on all rounds, final scores, and the hidden educational goal.
 
 Structure:
 - Start with حمید looking at the final scoreboard, realizing no simple decisions exist.
@@ -173,9 +173,7 @@ Output only the story in Persian, without additional text.`;
             console.log('🔧 [DEBUG] Returning mock response for development...');
             
             // Return a mock story for development
-            const mockStory = `قصه پیش از دور ${roundNumber}
-
-این داستان یک نمونه برای تست است. در حالت توسعه، API_KEY تنظیم نشده است.
+            const mockStory = `این داستان یک نمونه برای تست است. در حالت توسعه، API_KEY تنظیم نشده است.
 
 برای استفاده از API واقعی، لطفاً متغیر محیطی API_KEY را تنظیم کنید.
 
