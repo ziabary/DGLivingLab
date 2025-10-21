@@ -213,17 +213,36 @@ export default class Step2Internal extends AbstractStage {
         `;
     }
 
-    bindEvents() {
+    async bindEvents() {
         console.log('🔍 [DEBUG] Step2Internal bindEvents called');
+        console.log('🔍 [DEBUG] this.roundIndex:', this.roundIndex);
+        console.log('🔍 [DEBUG] this.app.currentRoundId:', this.app?.currentRoundId);
         
         // Check if viewer mode
         const isViewerMode = this.app?.isViewerMode || false;
+        console.log('🔍 [DEBUG] isViewerMode:', isViewerMode);
         
         if (isViewerMode) {
-            // Viewer mode: start polling for live state
+            // Viewer mode: FIRST load reporters and initialize news, THEN start polling
+            console.log('📺 [VIEWER] Initializing reporters before starting polling...');
+            console.log('📺 [VIEWER] News module exists?', !!(this.app && this.app.newsModule));
+            console.log('📺 [VIEWER] News container exists?', !!document.getElementById('news-footer'));
+            console.log('📺 [VIEWER] News lanes count:', document.querySelectorAll('.news-content[data-lane]').length);
+            
+            await this.loadReportersAndInitNews(true); // true = read-only mode
+            console.log('📺 [VIEWER] Reporters initialized, now starting polling...');
+            
+            // Verify news module state after initialization
+            if (this.app && this.app.newsModule) {
+                console.log('📺 [VIEWER] News module state after init:');
+                console.log('  - customReporterNames:', this.app.newsModule.customReporterNames);
+                console.log('  - newsItems keys:', Object.keys(this.app.newsModule.newsItems));
+                console.log('  - lanes:', this.app.newsModule.lanes.length);
+                console.log('  - isReadOnly:', this.app.newsModule.isReadOnly);
+            }
+            
+            // Now start polling for live state updates
             this.startPolling();
-            // Load reporters but make news bar read-only
-            this.loadReportersAndInitNews(true); // true = read-only mode
             return;
         }
         
@@ -245,9 +264,29 @@ export default class Step2Internal extends AbstractStage {
 
     async loadReportersAndInitNews(readOnly = false) {
         try {
-            // Get reporters from Step1Intro state (reporters are stored in Step1Intro round)
-            const roundNumber = this.roundIndex || 1;
-            console.log('🔍 [DEBUG] Fetching reporters from Step1 state for round_number:', roundNumber);
+            console.log('🔍 [DEBUG] ===== ROUND ID CALCULATION =====');
+            console.log('🔍 [DEBUG] this.roundIndex:', this.roundIndex);
+            console.log('🔍 [DEBUG] this.app.currentRoundId:', this.app?.currentRoundId);
+            
+            // CRITICAL FIX: The app.currentRoundId is the authoritative source!
+            // It comes from the database and represents the actual round ID being played
+            // DO NOT fallback to calculated values - if currentRoundId is not set, something is wrong
+            if (!this.app?.currentRoundId) {
+                console.error('❌ [CRITICAL] app.currentRoundId is not set! Cannot load news.');
+                console.error('❌ [CRITICAL] Make sure the app initializes currentRoundId from the database.');
+                return;
+            }
+            
+            const currentRoundId = this.app.currentRoundId;
+            
+            // For fetching Step1 state (reporters), use roundIndex directly
+            // roundIndex (0,1,2) maps to the round number in Step1 state
+            const roundNumber = this.roundIndex !== null && this.roundIndex !== undefined ? 
+                this.roundIndex : 0;
+            
+            console.log('🔍 [DEBUG] ✅ Using currentRoundId:', currentRoundId, '(from app - authoritative)');
+            console.log('🔍 [DEBUG] ✅ Using roundNumber:', roundNumber, '(for Step1 state fetch)');
+            console.log('🔍 [DEBUG] ================================');
             
             const step1State = await getStep1State(roundNumber);
             if (!step1State.success || !step1State.data) {
@@ -268,6 +307,12 @@ export default class Step2Internal extends AbstractStage {
                 if (this.app && this.app.newsModule) {
                     console.log('📰 [DEBUG] Initializing news module with reporters');
                     
+                    // If read-only mode (viewer), set read-only flag
+                    if (readOnly) {
+                        console.log('📺 [VIEWER] Setting news bar to read-only mode');
+                        this.app.newsModule.setReadOnly(true);
+                    }
+                    
                     // IMPORTANT: Set custom reporter names FIRST before loading news
                     console.log('🔄 [DEBUG] Setting custom reporter names to:', reporters);
                     if (typeof this.app.newsModule.updateReporterNames === 'function') {
@@ -277,10 +322,8 @@ export default class Step2Internal extends AbstractStage {
                         console.error('❌ [DEBUG] updateReporterNames is not a function!');
                     }
                     
-                    // Load news from API - use currentRoundId for fetching news items
-                    // This will now use the custom reporter names set above
-                    const currentRoundId = this.app?.currentRoundId || (this.roundIndex + 1);
-                    console.log('📰 [DEBUG] Loading news from API for roundId:', currentRoundId);
+                    // Load news from API - use currentRoundId from app (already validated above)
+                    console.log('📰 [DEBUG] Loading news with roundId:', currentRoundId);
                     await this.app.newsModule.loadNewsFromAPI(currentRoundId);
                     
                     // Start news cycle if not already running
@@ -289,13 +332,6 @@ export default class Step2Internal extends AbstractStage {
                         this.app.newsModule.startNewsCycle();
                     } else {
                         console.log('⏸️ [DEBUG] News cycle already running');
-                    }
-                    
-                    // If read-only mode (viewer), disable news input functionality
-                    if (readOnly) {
-                        console.log('📺 [VIEWER] Setting news bar to read-only mode');
-                        // The news bar will automatically be read-only in viewer mode
-                        // because all input/button elements are hidden via CSS
                     }
                 } else {
                     console.error('❌ [DEBUG] News module not found! this.app:', !!this.app, 'newsModule:', !!(this.app && this.app.newsModule));
@@ -342,7 +378,11 @@ export default class Step2Internal extends AbstractStage {
             });
 
             // Load existing player data
-            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            if (!this.app?.currentRoundId) {
+                console.error('❌ Cannot load player profiles: currentRoundId not set');
+                return;
+            }
+            const roundId = this.app.currentRoundId;
             console.log('🔍 [DEBUG] Loading player profiles for round:', roundId);
             
             const playersResult = await getPlayerProfiles(roundId);
@@ -583,7 +623,11 @@ export default class Step2Internal extends AbstractStage {
         }
         
         try {
-            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            if (!this.app?.currentRoundId) {
+                showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
+                return;
+            }
+            const roundId = this.app.currentRoundId;
             const result = await savePlayerProfiles(roundId, players);
             
             if (result.success) {
@@ -615,15 +659,16 @@ export default class Step2Internal extends AbstractStage {
     
     // Start polling for live state (viewer mode)
     startPolling() {
-        // Initial fetch
+        // Initial fetch of state (news already loaded in loadReportersAndInitNews)
         this.fetchLiveState();
         
         // Poll every 2 seconds
         this.pollInterval = setInterval(() => {
             this.fetchLiveState();
+            this.fetchNewsUpdates(); // Poll news updates
         }, 2000);
         
-        console.log('✅ Started polling Step2 live state');
+        console.log('✅ Started polling Step2 live state and news');
     }
     
     // Stop polling
@@ -662,6 +707,32 @@ export default class Step2Internal extends AbstractStage {
             }
         } catch (error) {
             console.error('❌ [VIEWER] Error fetching Step2 live state:', error);
+        }
+    }
+    
+    // Fetch news updates from server (viewer mode)
+    async fetchNewsUpdates() {
+        try {
+            if (!this.app || !this.app.newsModule) {
+                // Only warn once
+                if (!this._newsModuleWarned) {
+                    console.warn('⚠️ [VIEWER] News module not available');
+                    this._newsModuleWarned = true;
+                }
+                return;
+            }
+            
+            if (!this.app?.currentRoundId) {
+                console.warn('⚠️ [VIEWER] currentRoundId not set, cannot fetch news');
+                return;
+            }
+            const currentRoundId = this.app.currentRoundId;
+            
+            // Reload news from API
+            await this.app.newsModule.loadNewsFromAPI(currentRoundId);
+            
+        } catch (error) {
+            console.error('❌ [VIEWER] Error fetching news updates:', error);
         }
     }
     

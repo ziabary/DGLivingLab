@@ -10,6 +10,7 @@ export class NewsModule {
         this.currentIndex = 0; // no longer used for rotation, kept for compatibility
         this.intervalId = null;
         this.isRunning = false;
+        this.isReadOnly = false; // Flag for viewer mode - no news input
         this.speedPxPerSec = 100; // constant speed independent of items count
         this.rafId = null;
         this.lastTs = 0;
@@ -44,10 +45,19 @@ export class NewsModule {
     initializeElements() {
         this.newsContainer = document.getElementById('news-footer');
         if (!this.newsContainer) {
-            console.error('News container not found');
+            console.error('❌ News container #news-footer not found in DOM');
             return;
         }
+        console.log('✅ News container found:', this.newsContainer);
+        
         this.lanes = Array.from(document.querySelectorAll('.news-content[data-lane]'));
+        console.log('✅ Found', this.lanes.length, 'news lanes');
+        
+        if (this.lanes.length === 0) {
+            console.error('❌ No news lanes (.news-content[data-lane]) found in DOM');
+            return;
+        }
+        
         if (this.resizeObserver) {
             this.lanes.forEach((el) => this.resizeObserver.observe(el));
         }
@@ -122,11 +132,16 @@ export class NewsModule {
         
         if (!this.currentRoundId) {
             showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
+            console.error('❌ [NEWS] currentRoundId is not set!');
             return;
         }
         
+        console.log('📰 [NEWS] Saving news - roundId:', this.currentRoundId, 'reporter:', reporterName, 'content:', content);
+        
         try {
             const result = await addNews(this.currentRoundId, reporterName, content);
+            
+            console.log('📰 [NEWS] Save result:', result);
             
             if (result.success) {
                 showToast('خبر با موفقیت ثبت شد', { type: 'success' });
@@ -134,12 +149,13 @@ export class NewsModule {
                 input.value = '';
                 
                 // Reload news
+                console.log('📰 [NEWS] Reloading news after save...');
                 await this.loadNewsFromAPI(this.currentRoundId);
             } else {
                 showToast('خطا در ثبت خبر: ' + result.error, { type: 'error' });
             }
         } catch (error) {
-            console.error('Error submitting news:', error);
+            console.error('❌ [NEWS] Error submitting news:', error);
             showToast('خطا در ثبت خبر', { type: 'error' });
         }
     }
@@ -171,39 +187,82 @@ export class NewsModule {
     // Real API function
     async loadNewsFromAPI(roundId) {
         try {
+            console.log('📰 [loadNewsFromAPI] Called with roundId:', roundId);
+            
             if (!roundId) {
-                console.warn('No round ID provided, skipping news load');
+                console.warn('❌ No round ID provided, skipping news load');
                 return;
             }
             
+            console.log('📰 [loadNewsFromAPI] Setting currentRoundId from', this.currentRoundId, 'to', roundId);
             this.currentRoundId = roundId;
-            console.log('🔍 Loading news for round:', roundId);
             
+            // Only log on first load or in read-only (viewer) mode
+            const isFirstLoad = !this._hasLoadedOnce;
+            if (isFirstLoad) {
+                console.log('🔍 Loading news for round:', roundId);
+            }
+            
+            console.log('📰 [loadNewsFromAPI] Fetching news from API for roundId:', roundId);
             const data = await getNews(roundId);
+            
+            console.log('📰 [loadNewsFromAPI] RAW API RESPONSE:', data);
             
             if (!data || !data.success || !Array.isArray(data.news)) {
                 throw new Error('Invalid news data');
             }
             
-            console.log('✅ News loaded:', data.news);
+            // Check if news has actually changed before updating
+            const newNewsJSON = JSON.stringify(data.news);
+            if (this._lastNewsJSON === newNewsJSON && !isFirstLoad) {
+                // No changes, skip update
+                console.log('📰 [loadNewsFromAPI] No changes detected, skipping update');
+                return;
+            }
+            this._lastNewsJSON = newNewsJSON;
+            
+            console.log('✅ [loadNewsFromAPI] News loaded from API:', data.news);
+            data.news.forEach((reporter, idx) => {
+                console.log(`  Reporter ${idx}: name="${reporter.name}", items:`, reporter.items);
+            });
             
             // If we have custom reporter names, use them; otherwise use names from API
             if (this.customReporterNames && this.customReporterNames.length > 0) {
-                console.log('📰 Using custom reporter names for news items');
-                // Map API news to custom reporter names by index
+                if (isFirstLoad) {
+                    console.log('📰 Using custom reporter names for news items');
+                }
+                
+                // Create a map of API news by reporter name for O(1) lookup
+                const apiNewsMap = {};
+                data.news.forEach(reporter => {
+                    apiNewsMap[reporter.name] = reporter.items;
+                });
+                
+                if (isFirstLoad) {
+                    console.log('📰 API news map keys:', Object.keys(apiNewsMap));
+                }
+                
+                // Map custom names to their corresponding API news BY NAME (not by index)
                 const newNewsItems = {};
-                this.customReporterNames.forEach((customName, index) => {
-                    if (data.news[index]) {
-                        newNewsItems[customName] = data.news[index].items.length > 0 ? 
-                            data.news[index].items : 
-                            ['هنوز خبری گزارش نکرده است'];
+                this.customReporterNames.forEach((customName) => {
+                    // Try to find matching news by exact name match
+                    if (apiNewsMap[customName] && apiNewsMap[customName].length > 0) {
+                        newNewsItems[customName] = apiNewsMap[customName];
+                        if (isFirstLoad) {
+                            console.log(`✅ Matched "${customName}" with ${apiNewsMap[customName].length} news items`);
+                        }
                     } else {
-                        newNewsItems[customName] = [];
+                        newNewsItems[customName] = ['هنوز خبری گزارش نکرده است'];
+                        if (isFirstLoad) {
+                            console.log(`ℹ️ No news found for "${customName}"`);
+                        }
                     }
                 });
                 this.newsItems = newNewsItems;
             } else {
-                console.log('📰 Using API reporter names for news items');
+                if (isFirstLoad) {
+                    console.log('📰 Using API reporter names for news items');
+                }
                 // Convert array to object format using API names
                 this.newsItems = {};
                 data.news.forEach(reporter => {
@@ -213,7 +272,12 @@ export class NewsModule {
                 });
             }
             
-            console.log('📰 Final newsItems keys:', Object.keys(this.newsItems));
+            if (isFirstLoad) {
+                console.log('📰 Final newsItems keys:', Object.keys(this.newsItems));
+            }
+            
+            // Mark as loaded
+            this._hasLoadedOnce = true;
             
             // Update display with reporter names
             this.updateDisplay();
@@ -225,43 +289,77 @@ export class NewsModule {
     }
 
     updateDisplay() {
-        if (!this.newsContainer) return;
-        if (!this.lanes.length) return;
+        console.log('📰 [DEBUG] updateDisplay called');
+        console.log('📰 [DEBUG] newsContainer exists:', !!this.newsContainer);
+        console.log('📰 [DEBUG] lanes count:', this.lanes.length);
+        console.log('📰 [DEBUG] newsItems:', this.newsItems);
+        
+        if (!this.newsContainer) {
+            console.warn('⚠️ News container not found, attempting re-initialization...');
+            this.initializeElements();
+            if (!this.newsContainer) return;
+        }
+        if (!this.lanes.length) {
+            console.warn('⚠️ No lanes found, attempting re-initialization...');
+            this.initializeElements();
+            if (!this.lanes.length) return;
+        }
         // build each lane: ensure content width >= container, duplicate two groups
         this.laneStates = [];
         this.lanes.forEach((laneEl, laneIdx) => {
+            console.log(`📰 [DEBUG] Processing lane ${laneIdx}`);
             // Use custom reporter names if available, otherwise fall back to newsItems keys or default
             const reporter = (this.customReporterNames && this.customReporterNames[laneIdx]) || 
                             Object.keys(this.newsItems)[laneIdx] || 
                             `خبرنگار ${laneIdx+1}`;
+            console.log(`📰 [DEBUG] Lane ${laneIdx} reporter name: "${reporter}"`);
+            
             const labelEl = laneEl.parentElement && laneEl.parentElement.querySelector('.news-label');
             if (labelEl) {
                 labelEl.textContent = reporter;
-                // Make label clickable
-                labelEl.style.cursor = 'pointer';
-                labelEl.style.textDecoration = 'underline';
-                labelEl.title = 'برای افزودن خبر کلیک کنید';
-                // Remove old listeners and add new one
-                labelEl.onclick = () => this.showAddNewsModal(reporter);
+                console.log(`📰 [DEBUG] Lane ${laneIdx} label set to: "${labelEl.textContent}"`);
+                // Make label clickable only in non-readonly mode
+                if (!this.isReadOnly) {
+                    labelEl.style.cursor = 'pointer';
+                    labelEl.style.textDecoration = 'underline';
+                    labelEl.title = 'برای افزودن خبر کلیک کنید';
+                    // Remove old listeners and add new one
+                    labelEl.onclick = () => this.showAddNewsModal(reporter);
+                } else {
+                    labelEl.style.cursor = 'default';
+                    labelEl.style.textDecoration = 'none';
+                    labelEl.title = '';
+                    labelEl.onclick = null;
+                }
             }
             // Try to get items using custom name first, then fallback to any matching key
             let itemsArr = [];
             if (this.newsItems[reporter]) {
                 itemsArr = Array.isArray(this.newsItems[reporter]) ? this.newsItems[reporter] : [];
+                console.log(`📰 [DEBUG] Lane ${laneIdx} found items for "${reporter}":`, itemsArr);
             } else {
                 // Fallback: try to match by lane index in newsItems keys
                 const itemKeys = Object.keys(this.newsItems);
+                console.log(`📰 [DEBUG] Lane ${laneIdx} no direct match for "${reporter}", trying keys:`, itemKeys);
                 if (itemKeys[laneIdx]) {
                     itemsArr = Array.isArray(this.newsItems[itemKeys[laneIdx]]) ? this.newsItems[itemKeys[laneIdx]] : [];
+                    console.log(`📰 [DEBUG] Lane ${laneIdx} found items via key "${itemKeys[laneIdx]}":`, itemsArr);
                 }
             }
             const containerW = laneEl.clientWidth || laneEl.offsetWidth || 0;
-            if (!containerW) return; // layout not ready; will be retried by observer
+            console.log(`📰 [DEBUG] Lane ${laneIdx} containerW:`, containerW, 'itemsArr.length:', itemsArr.length);
+            if (!containerW) {
+                console.warn(`⚠️ Lane ${laneIdx} has no width, skipping`);
+                return; // layout not ready; will be retried by observer
+            }
             // If no items -> static message, no animation
             if (itemsArr.length === 0) {
+                console.log(`📰 [DEBUG] Lane ${laneIdx} has no items, showing default message`);
                 laneEl.innerHTML = `<span class=\"news-item\">هنوز خبری گزارش نکرده است</span>`;
                 return;
             }
+            console.log(`📰 [DEBUG] Lane ${laneIdx} rendering ${itemsArr.length} items`);
+
 
             // Build content and measure; add spacer if content narrower than container
             const core = itemsArr.map((t, i) => `<span class=\"news-item\">${t}</span>${i < itemsArr.length-1 ? '<span class=\"news-separator\">•</span>' : ''}`).join('');
@@ -424,6 +522,12 @@ export class NewsModule {
         this.stopNewsCycle();
         this.newsItems = [];
         this.newsContainer = null;
+    }
+    
+    // Set read-only mode (for viewer)
+    setReadOnly(readOnly) {
+        this.isReadOnly = readOnly;
+        console.log('📺 News module read-only mode:', this.isReadOnly);
     }
     
     // Update reporter names in the UI

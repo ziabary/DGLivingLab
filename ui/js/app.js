@@ -704,14 +704,21 @@ export class App {
       
       if (!state) return false;
       
+      // VIEWER MODE: All values come from server - NO CALCULATIONS!
       this.roundIndex = state.roundIndex ?? 0;
-      this.currentRoundId = result.data?.roundId || null; // Get roundId from API response
-      this.labId = result.data?.labId || null; // Set lab ID from API response
+      this.currentRoundId = result.data?.roundId; // MUST come from server
+      this.labId = result.data?.labId || null;
       
-      console.log("🔍 [VIEWER] restoreState updated:", {
+      // CRITICAL: Viewer must have currentRoundId from server
+      if (!this.currentRoundId) {
+        console.error('❌ [VIEWER CRITICAL] Server did not provide currentRoundId!');
+        console.error('❌ [VIEWER] Cannot proceed without authoritative roundId from server.');
+        return false;
+      }
+      
+      console.log("🔍 [VIEWER] State restored from SERVER (authoritative):", {
         roundIndex: this.roundIndex,
         currentRoundId: this.currentRoundId,
-        stateRoundId: state.roundId,
         labId: this.labId
       });
 
