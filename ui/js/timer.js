@@ -108,6 +108,7 @@ export class Timer {
     startWithEndEpoch(endEpochMs, title = 'تایمر فعال') {
         const now = Date.now();
         const remaining = Math.max(0, Math.floor((endEpochMs - now) / 1000));
+        console.log('Timer.startWithEndEpoch:', { endEpochMs, now, remaining, title });
         if (remaining <= 0) {
             // Immediately complete
             this.timeRemaining = 0;
@@ -132,6 +133,7 @@ export class Timer {
         this.updateButton();
         this.updateDisplay();
         this.stopInterval();
+        this.hidePausedOverlay(); // Hide paused overlay if visible
         
         console.log('Timer stopped');
     }
@@ -139,24 +141,34 @@ export class Timer {
     pauseTimer() {
         if (!this.isRunning) return;
         
-        this.isRunning = false;
-        this.isPaused = true;
-        this.buttonState = 'resume';
-        this.stopInterval();
-        this.updateButton();
-        this.updateDisplay();
-        // Freeze remaining time and clear absolute end time
+        console.log('pauseTimer called - stopping interval');
+        
+        // Freeze remaining time FIRST if using absolute end time
         if (this.endEpochMs) {
             const now = Date.now();
             this.timeRemaining = Math.max(0, Math.floor((this.endEpochMs - now) / 1000));
-            this.endEpochMs = null;
         }
+        
+        // Stop the interval immediately
+        this.stopInterval();
+        
+        // Set state
+        this.isRunning = false;
+        this.isPaused = true;
+        this.buttonState = 'resume';
+        this.endEpochMs = null; // Clear end epoch so timer doesn't auto-resume
+        
+        // Update UI
+        this.updateButton();
+        this.updateDisplay();
+        this.showPausedOverlay(); // Show paused overlay
+        
         // Call pause event handler if set
         if (typeof this.onPause === 'function') {
             this.onPause();
         }
         
-        console.log('Timer paused');
+        console.log('Timer paused at:', this.timeRemaining, 'seconds');
     }
 
     resumeTimer() {
@@ -176,6 +188,7 @@ export class Timer {
         this.startInterval();
         this.updateButton();
         this.updateDisplay();
+        this.hidePausedOverlay(); // Hide paused overlay
         // Call resume event handler if set
         if (typeof this.onResume === 'function') {
             this.onResume();
@@ -201,8 +214,12 @@ export class Timer {
     }
 
     startInterval() {
+        // Clear any existing interval first
+        this.stopInterval();
+        
         this.intervalId = setInterval(() => {
-            if (this.isRunning && this.timeRemaining > 0) {
+            // Only countdown if running AND not paused
+            if (this.isRunning && !this.isPaused && this.timeRemaining > 0) {
                 if (this.endEpochMs) {
                     const now = Date.now();
                     this.timeRemaining = Math.max(0, Math.floor((this.endEpochMs - now) / 1000));
@@ -222,14 +239,21 @@ export class Timer {
                 if (this.timeRemaining <= 0) {
                     this.onTimerComplete();
                 }
+            } else if (this.isPaused || !this.isRunning) {
+                // Stop counting if paused or not running
+                console.log('Timer interval: detected pause/stop state, clearing interval');
+                this.stopInterval();
             }
         }, 1000);
     }
 
     stopInterval() {
         if (this.intervalId) {
+            console.log('Stopping timer interval:', this.intervalId);
             clearInterval(this.intervalId);
             this.intervalId = null;
+        } else {
+            console.log('stopInterval called but no intervalId exists');
         }
     }
 
@@ -238,25 +262,47 @@ export class Timer {
         const seconds = this.timeRemaining % 60;
         const timeString = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
         
-        this.displayElement.textContent = timeString;
-        
-        // Update visual state based on remaining time
-        this.displayElement.className = 'timer-display';
-        if (this.isPaused) {
-            this.displayElement.classList.add('timer-paused');
-            return;
-        }
-        
-        if (this.timeRemaining <= 10 && this.timeRemaining > 0) {
-            this.displayElement.classList.add('timer-danger');
-        } else if (this.timeRemaining <= 30) {
-            this.displayElement.classList.add('timer-critical');
-        } else if (this.timeRemaining <= 60) {
-            this.displayElement.classList.add('timer-warning');
+        if (this.displayElement) {
+            this.displayElement.textContent = timeString;
+            
+            // Update visual state based on remaining time
+            // Preserve existing classes like 'running', 'paused', 'stopped'
+            const statusClasses = [];
+            if (this.displayElement.classList.contains('running')) statusClasses.push('running');
+            if (this.displayElement.classList.contains('paused')) statusClasses.push('paused');
+            if (this.displayElement.classList.contains('stopped')) statusClasses.push('stopped');
+            
+            this.displayElement.className = 'timer-display ' + statusClasses.join(' ');
+            
+            if (this.isPaused) {
+                this.displayElement.classList.add('timer-paused');
+                return;
+            }
+            
+            if (this.timeRemaining <= 10 && this.timeRemaining > 0) {
+                this.displayElement.classList.add('timer-danger');
+            } else if (this.timeRemaining <= 30) {
+                this.displayElement.classList.add('timer-critical');
+            } else if (this.timeRemaining <= 60) {
+                this.displayElement.classList.add('timer-warning');
+            }
+        } else {
+            console.warn('Timer displayElement not found, trying to re-initialize');
+            // Try to re-initialize elements
+            this.initializeElements();
+            if (this.displayElement) {
+                this.displayElement.textContent = timeString;
+            }
         }
     }
 
     updateButton() {
+        // Check if button exists (viewer mode doesn't have buttons)
+        if (!this.controlButton) {
+            console.log('updateButton: No control button found (viewer mode)');
+            return;
+        }
+        
         const icon = this.controlButton.querySelector('.btn-icon');
         const text = this.controlButton.querySelector('.btn-text');
         const title = this.controlButton.getAttribute('title');
@@ -344,12 +390,43 @@ export class Timer {
     }
 
     setTime(seconds) {
+        console.log('Timer.setTime called with:', seconds);
         this.timeRemaining = seconds;
         this.updateDisplay();
     }
 
     setOnTick(callback) {
         this.onTick = callback;
+    }
+    
+    showPausedOverlay() {
+        // Find timer-display element (not timer-left)
+        const timerDisplay = document.getElementById('timer-display');
+        if (!timerDisplay) {
+            console.warn('timer-display element not found for overlay');
+            return;
+        }
+        
+        // Remove existing overlay if present
+        this.hidePausedOverlay();
+        
+        // Create overlay element
+        const overlay = document.createElement('div');
+        overlay.className = 'timer-paused-overlay';
+        overlay.id = 'timer-paused-overlay';
+        overlay.textContent = 'زمان متوقف شده';
+        
+        // Add to timer-display element (only covers the time, not the button)
+        timerDisplay.appendChild(overlay);
+        console.log('Paused overlay shown');
+    }
+    
+    hidePausedOverlay() {
+        const overlay = document.getElementById('timer-paused-overlay');
+        if (overlay) {
+            overlay.remove();
+            console.log('Paused overlay hidden');
+        }
     }
 }
 

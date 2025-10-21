@@ -279,7 +279,7 @@ option {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  -webkit-text-fill-color: transparent;
+  /* -webkit-text-fill-color: transparent; */
   text-shadow: none;
   background-size: 200% 100%;
   background-repeat: repeat;
@@ -1012,4 +1012,27 @@ h1.section-title {
 td.winner {
     font-weight: 900;
     font-size: 150%;
+}
+
+/* Paused timer overlay */
+.timer-paused-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(243, 156, 18, 0.55);
+    color: white;
+    font-size: 2rem;
+    font-weight: bold;
+    z-index: 100;
+    border-radius: 0.5rem;
+}
+
+
+.timer-display {
+    position: relative;
 }

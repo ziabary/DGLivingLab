@@ -193,7 +193,7 @@ export class App {
 
   async gotoStage(stage, options = {}) {
     const { skipTimerInit = false } = options;
-    console.log("gotoStage called:", stage.constructor.name, "isInitialized:", this.isInitialized);
+    console.log("gotoStage called:", stage.constructor.name, "isInitialized:", this.isInitialized, "isViewerMode:", this.isViewerMode);
     
     // Ensure siren is stopped on stage enter
     try { stopSiren(); } catch (_) {}
@@ -203,11 +203,6 @@ export class App {
     // Update URL hash based on stage
     this.updateURL(stage);
     
-    // Save state to database when transitioning to IntroductionStage
-    // Remove duplicate save - persistState will handle it
-    // if (stage instanceof IntroductionStage) {
-    //   await this.saveStateToDatabase(stage);
-    // }
     // Toggle news visibility (robust: body class + inline style)
     const newsFooter = document.getElementById("news-footer");
     const showNews = stage.shouldShowNews();
@@ -226,24 +221,31 @@ export class App {
     // Track if we saved state during timer auto-start
     let savedDuringAutoStart = false;
 
-    // Timer behavior
+    // Timer behavior - Viewer mode gets timer state from server only
     if (!skipTimerInit) {
-      // Always reset previous timer/endEpoch to avoid carrying over stale deadline
-      this.timer.stopTimer();
-      if (stage.getDurationMinutes && stage.getDurationMinutes() > 0) {
-        const durationSec = stage.getDurationMinutes();
-        this.timer.setTitle(stage.getTitle());
-        this.timer.setTime(durationSec);
-        if (stage.shouldAutoStart && stage.shouldAutoStart()) {
-          console.log("Auto-starting timer and saving state...");
-          this.timer.startTimer(durationSec, stage.getTitle());
-          // Force save state when timer starts
-          await this.persistState(true);
-          savedDuringAutoStart = true;
-          console.log("State save completed");
+      if (!this.isViewerMode) {
+        // Control panel mode: Can initialize and start timers
+        // Always reset previous timer/endEpoch to avoid carrying over stale deadline
+        this.timer.stopTimer();
+        if (stage.getDurationMinutes && stage.getDurationMinutes() > 0) {
+          const durationSec = stage.getDurationMinutes();
+          this.timer.setTitle(stage.getTitle());
+          this.timer.setTime(durationSec);
+          if (stage.shouldAutoStart && stage.shouldAutoStart()) {
+            console.log("Auto-starting timer and saving state...");
+            this.timer.startTimer(durationSec, stage.getTitle());
+            // Force save state when timer starts
+            await this.persistState(true);
+            savedDuringAutoStart = true;
+            console.log("State save completed");
+          }
+        } else {
+          // No timer for this stage
+          this.timer.setTitle(stage.getTitle());
         }
       } else {
-        // No timer for this stage
+        // Viewer mode: Just set title, timer state comes from server sync
+        console.log("Viewer mode: Skipping timer init, will sync from server");
         this.timer.setTitle(stage.getTitle());
       }
     }
@@ -273,7 +275,14 @@ export class App {
 
   // Flow control when a stage completes
   onStageComplete(stage) {
-    // Determine next stage based on flow: intro -> step1 -> step2 -> step3 -> voting -> stepResult -> repeat (3 rounds) -> final
+    // Viewer mode: Stage transitions controlled by server only
+    if (this.isViewerMode) {
+      console.log("⏭️ onStageComplete called in viewer mode - ignoring, waiting for server update");
+      return;
+    }
+    
+    // Control panel mode: Determine next stage based on flow
+    // intro -> step1 -> step2 -> step3 -> voting -> stepResult -> repeat (3 rounds) -> final
     console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundIndex:", this.roundIndex);
     
     if (stage instanceof IntroductionStage) {
@@ -353,14 +362,14 @@ export class App {
       const currentStateKey = this.currentStage ? this.currentStage.constructor.name : null;
       const serverStageClass = this.getStageClassFromStepName(serverState.currentStep);
       
-      // Check if stage changed
+      // Check if stage changed - force complete reload
       if (currentStateKey !== serverStageClass) {
         console.log("🔄 Stage changed from", currentStateKey, "to", serverStageClass);
         await this.restoreState({ success: true, data: serverState });
         return;
       }
       
-      // Update timer display with status classes
+      // Update timer display with status classes (always, not just on change)
       const timerDisplay = document.getElementById('timer-display');
       if (timerDisplay) {
         // Remove all status classes
@@ -376,46 +385,134 @@ export class App {
         }
       }
       
-      // Check if timer state changed
+      // Update stage title from server (in case it changes)
+      const titleElement = document.getElementById('timer-title');
+      if (titleElement && this.currentStage) {
+        const expectedTitle = this.currentStage.getTitle();
+        if (titleElement.textContent !== expectedTitle) {
+          titleElement.textContent = expectedTitle;
+        }
+      }
+      
+      // Sync timer state and time from server (aggressive sync)
       if (this.timer) {
         const serverRunning = serverState.status === 'active';
         const serverPaused = serverState.status === 'paused';
+        const serverStopped = !serverRunning && !serverPaused;
         
+        // Calculate server time remaining
+        let serverTimeRemaining = 0;
+        if (serverPaused && serverState.actualDurationSeconds) {
+          // When paused, actualDurationSeconds IS the remaining time (saved at pause)
+          // Don't recalculate, just use it directly!
+          serverTimeRemaining = serverState.actualDurationSeconds;
+          console.log("📊 Paused timer: using saved remaining time:", serverTimeRemaining);
+        } else if (serverState.startedAt && serverState.actualDurationSeconds) {
+          // Running: calculate from current time
+          const endTime = new Date(serverState.startedAt).getTime() + (serverState.actualDurationSeconds * 1000);
+          serverTimeRemaining = Math.max(0, Math.floor((endTime - Date.now()) / 1000));
+        } else if (serverState.durationMinutes) {
+          serverTimeRemaining = serverState.durationMinutes * 60;
+        }
+        
+        // Handle state transitions
         if (serverRunning && !this.timer.isRunning) {
-          console.log("🔄 Timer started on server");
+          console.log("🔄 Timer started on server", {
+            startedAt: serverState.startedAt,
+            actualDurationSeconds: serverState.actualDurationSeconds,
+            durationMinutes: serverState.durationMinutes,
+            serverTimeRemaining
+          });
           const endEpochMs = serverState.startedAt ? 
             new Date(serverState.startedAt).getTime() + (serverState.actualDurationSeconds * 1000) : 
             Date.now() + (serverState.durationMinutes * 60 * 1000);
+          console.log("🔄 Starting timer with endEpochMs:", endEpochMs, "title:", this.currentStage?.getTitle());
           this.timer.startWithEndEpoch(endEpochMs, this.currentStage?.getTitle() || "");
-        } else if (serverPaused && !this.timer.isPaused) {
-          console.log("🔄 Timer paused on server");
-          const timeRemaining = serverState.startedAt ? 
-            Math.max(0, Math.floor((new Date(serverState.startedAt).getTime() + (serverState.actualDurationSeconds * 1000) - Date.now()) / 1000)) : 
-            serverState.actualDurationSeconds;
-          this.timer.setTime(timeRemaining);
+          // Hide overlay if timer starts
+          this.timer.hidePausedOverlay();
+        } else if (serverPaused && (this.timer.isRunning || !this.timer.isPaused)) {
+          console.log("🔄 Timer paused on server", { 
+            serverTimeRemaining,
+            currentIsRunning: this.timer.isRunning,
+            currentIsPaused: this.timer.isPaused,
+            intervalId: this.timer.intervalId
+          });
+          
+          // CRITICAL: Set paused flags FIRST before stopping interval
           this.timer.isRunning = false;
           this.timer.isPaused = true;
+          this.timer.endEpochMs = null; // Clear end epoch
+          
+          // Then stop the interval - the interval will check isPaused flag
+          this.timer.stopInterval();
+          
+          // Set time and update display
+          this.timer.timeRemaining = serverTimeRemaining;
           this.timer.buttonState = "resume";
           this.timer.updateButton();
-        } else if (!serverRunning && !serverPaused && this.timer.isRunning) {
+          this.timer.updateDisplay();
+          
+          // Show paused overlay
+          this.timer.showPausedOverlay();
+          
+          console.log("✅ Timer paused, state:", {
+            isRunning: this.timer.isRunning,
+            isPaused: this.timer.isPaused,
+            timeRemaining: this.timer.timeRemaining,
+            intervalId: this.timer.intervalId
+          });
+        } else if (serverStopped && (this.timer.isRunning || this.timer.isPaused)) {
           console.log("🔄 Timer stopped on server");
           this.timer.stopTimer();
-        }
-        
-        // Sync remaining time from server
-        if (serverRunning || serverPaused) {
-          const serverTimeRemaining = serverState.startedAt ? 
-            Math.max(0, Math.floor((new Date(serverState.startedAt).getTime() + (serverState.actualDurationSeconds * 1000) - Date.now()) / 1000)) : 
-            serverState.actualDurationSeconds;
-          
-          // Update display if there's a significant difference (more than 2 seconds)
-          if (Math.abs(this.timer.timeRemaining - serverTimeRemaining) > 2) {
-            console.log("🔄 Syncing time from server:", serverTimeRemaining);
+          this.timer.setTime(serverTimeRemaining);
+        } else if (serverRunning && this.timer.isRunning) {
+          // Timer is running on both sides - sync time if drift detected
+          if (Math.abs(this.timer.timeRemaining - serverTimeRemaining) > 1) {
+            console.log("🔄 Syncing running timer from server:", serverTimeRemaining);
             this.timer.timeRemaining = serverTimeRemaining;
-            this.timer.render();
+            // Update endEpochMs to keep timer accurate
+            this.timer.endEpochMs = Date.now() + (serverTimeRemaining * 1000);
+            this.timer.updateDisplay();
+          }
+        } else if (serverPaused && this.timer.isPaused) {
+          // Timer is paused on both sides - always sync time from server and ensure interval is stopped
+          if (this.timer.intervalId) {
+            console.log("⚠️ Timer is paused but interval still exists, forcing stop");
+            this.timer.stopInterval();
+          }
+          this.timer.endEpochMs = null; // Clear end epoch
+          
+          // Ensure overlay is shown
+          if (!document.getElementById('timer-paused-overlay')) {
+            this.timer.showPausedOverlay();
+          }
+          
+          if (this.timer.timeRemaining !== serverTimeRemaining) {
+            console.log("🔄 Syncing paused timer from server:", serverTimeRemaining);
+            this.timer.timeRemaining = serverTimeRemaining;
+            this.timer.updateDisplay();
+          }
+        } else if (serverStopped && !this.timer.isRunning && !this.timer.isPaused) {
+          // Both stopped - sync time display
+          if (this.timer.timeRemaining !== serverTimeRemaining) {
+            this.timer.setTime(serverTimeRemaining);
           }
         }
       }
+      
+      // Sync news visibility based on stage settings
+      const newsFooter = document.getElementById("news-footer");
+      if (newsFooter && this.currentStage) {
+        const shouldShowNews = this.currentStage.shouldShowNews();
+        if (shouldShowNews === false) {
+          newsFooter.style.display = "none";
+          document.body.classList.add("hide-news");
+        } else {
+          newsFooter.style.display = "";
+          document.body.classList.remove("hide-news");
+        }
+      }
+      
     } catch (error) {
       console.warn("Error syncing state from server:", error);
     }

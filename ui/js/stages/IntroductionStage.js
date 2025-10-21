@@ -13,6 +13,10 @@ export default class IntroductionStage extends AbstractStage {
     }
 
     renderContent() {
+        // Check if we're in viewer mode
+        const isViewerMode = window.app?.isViewerMode || false;
+        const showButton = !isViewerMode;
+        
         return `
             <div class="intro-content">
                 <h2>اقدامات</h2>
@@ -22,7 +26,7 @@ export default class IntroductionStage extends AbstractStage {
                 <li>توزیع کارت‌های رای</li>
                 </ul>
             </div>
-            <div style="text-align: left;"><button id="intro-start-btn" class="btn welcome-start-btn">شروع دور اول</button></div>    
+            ${showButton ? '<div style="text-align: left;"><button id="intro-start-btn" class="btn welcome-start-btn">شروع دور اول</button></div>' : ''}
        `;
     }
 

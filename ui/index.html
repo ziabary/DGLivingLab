@@ -20,9 +20,23 @@
         .timer-display.stopped {
             color: #95a5a6;
         }
+        
+        /* Hide all control elements in viewer mode - display only */
+        body.viewer-mode button,
+        body.viewer-mode input[type="text"],
+        body.viewer-mode input[type="number"],
+        body.viewer-mode select,
+        body.viewer-mode textarea {
+            display: none !important;
+        }
+        
+        /* Keep readonly elements visible but disabled */
+        body.viewer-mode .form-label {
+            opacity: 0.8;
+        }
     </style>
 </head>
-<body>
+<body class="viewer-mode">
     <!-- Sticky Header -->
     <header id="header">
         <div class="header-logos">
