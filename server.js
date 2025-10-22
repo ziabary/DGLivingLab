@@ -52,9 +52,11 @@ const startServer = async () => {
         app.use('/api/news', require('./api/routes/news'));
         app.use('/api/participants', require('./api/routes/participants'));
         app.use('/api/players', require('./api/routes/players'));
+        app.use('/api/advisors', require('./api/routes/advisors'));
         app.use('/api/suggestions', require('./api/routes/suggestions'));
         app.use('/api/scores', require('./api/routes/scores'));
         app.use('/api/event-actions', require('./api/routes/eventActions'));
+        app.use('/api/card-holders', require('./api/routes/cardHolders'));
         
         // API documentation endpoint
         app.get('/api', (req, res) => {
@@ -77,9 +79,11 @@ const startServer = async () => {
                     news: '/api/news',
                     participants: '/api/participants',
                     players: '/api/players',
+                    advisors: '/api/advisors',
                     suggestions: '/api/suggestions',
                     scores: '/api/scores',
                     eventActions: '/api/event-actions',
+                    cardHolders: '/api/card-holders',
                     health: '/health'
                 }
             });

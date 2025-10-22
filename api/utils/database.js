@@ -168,6 +168,19 @@ class Database {
                 UNIQUE(round_id, player_number)
             )`,
 
+            // Advisors table (مشاور - up to 2 per group)
+            `CREATE TABLE IF NOT EXISTS advisors (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                group_id INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                FOREIGN KEY (group_id) REFERENCES groups(id),
+                UNIQUE(round_id, group_id, name)
+            )`,
+
             // Users table
             `CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -340,6 +353,19 @@ class Database {
                 FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 UNIQUE(round_id, user_id)
+            )`,
+
+            // Card holders table (voting cards and story compliance cards)
+            `CREATE TABLE IF NOT EXISTS round_card_holders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                round_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                card_type TEXT NOT NULL, -- 'vote' or 'story_compliance'
+                card_number INTEGER NOT NULL, -- 1 to 10
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
+                UNIQUE(round_id, card_type, card_number)
             )`
         ];
 

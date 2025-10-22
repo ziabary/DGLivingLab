@@ -303,7 +303,7 @@ export default class Step1Intro extends AbstractStage {
                 
                 // Auto-save selected card
                 if (this.selectedEventId) {
-                    const roundId = this.app?.currentRoundId || 1;
+                    const roundId = this.app?.dbRoundId || this.app?.currentRoundId || 1;
                     await saveEventCard(roundId, this.selectedEventId);
                     console.log('✅ Event card auto-saved:', this.selectedEventId);
                 }
@@ -451,7 +451,7 @@ export default class Step1Intro extends AbstractStage {
             console.log('Generating story with payload:', payload);
             
             // Get current round ID from app state or calculate from roundIndex
-            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
             const labId = this.app?.labId || 1;
             
             // Fetch previous stories if this is not the first round
@@ -655,7 +655,7 @@ export default class Step1Intro extends AbstractStage {
             console.log('🚀 [DEBUG] skipToNextStage called');
             
             // Get round ID
-            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
             console.log('🔍 [DEBUG] Using roundId:', roundId);
             
             // Save event card if selected
@@ -747,7 +747,7 @@ export default class Step1Intro extends AbstractStage {
             
             // Only save if at least one field is not empty
             if (reporters.some(r => r) || publics.some(p => p)) {
-                const roundId = this.app?.currentRoundId || 1;
+                const roundId = this.app?.dbRoundId || this.app?.currentRoundId || 1;
                 console.log('💾 [DEBUG] Auto-saving participants to roundId:', roundId, 'reporters:', reporters, 'publics:', publics);
                 const result = await addParticipants(roundId, reporters, publics);
                 if (result.success) {

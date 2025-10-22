@@ -16,7 +16,8 @@ class ControlPanelApp {
         this.timer = null;
         this.currentStage = null;
         this.roundIndex = 0;
-        this.currentRoundId = 1;
+        this.currentRoundId = 0; // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
+        this.dbRoundId = null; // Database primary key for current round (used for API queries)
         this.labId = null;
         this.lastPersistedState = null;
         this.isInitialized = false;
@@ -151,6 +152,11 @@ class ControlPanelApp {
         this.isInitialized = true;
     }
     
+    // Helper method to get the database round ID for API queries
+    getDatabaseRoundId() {
+        return this.dbRoundId;
+    }
+    
     getStageClassFromStepName(stepName) {
         // Map database step names to stage class names
         // Step names are saved as: stageClass.toLowerCase().replace('stage', '')
@@ -206,12 +212,20 @@ class ControlPanelApp {
                 newsFooter.classList.add("hidden");
             }
             document.body.classList.add("hide-news");
+            // Pause all news activities to save resources
+            if (this.newsModule) {
+                this.newsModule.pauseAll();
+            }
         } else {
             if (newsFooter) {
                 newsFooter.style.display = "";
                 newsFooter.classList.remove("hidden");
             }
             document.body.classList.remove("hide-news");
+            // Resume news activities
+            if (this.newsModule && this.newsModule.newsItems && Object.keys(this.newsModule.newsItems).length > 0) {
+                this.newsModule.resumeAll();
+            }
         }
         
         // Render
@@ -367,11 +381,13 @@ class ControlPanelApp {
                 console.warn("Failed to persist state:", result.error);
             } else {
                 console.log("State persisted to database");
-                // Update currentRoundId if server returned a new round ID
+                // Update dbRoundId if server returned a new database round ID
                 if (result.data && result.data.id) {
-                    this.currentRoundId = result.data.id;
-                    console.log("✅ Updated currentRoundId to:", this.currentRoundId);
+                    this.dbRoundId = result.data.id;
+                    console.log("✅ Updated dbRoundId to:", this.dbRoundId);
                 }
+                // currentRoundId remains unchanged (logical round number: 0, 1, 2, 3)
+                console.log("✅ State saved. currentRoundId:", this.currentRoundId, "dbRoundId:", this.dbRoundId);
             }
         } catch (e) {
             console.warn("Persist failed", e);
@@ -438,21 +454,22 @@ class ControlPanelApp {
             
             // Get authoritative values from server
             this.roundIndex = state.roundIndex ?? 0;
-            this.currentRoundId = state.roundId; // MUST come from server
+            this.dbRoundId = result.data?.dbRoundId || null; // Database primary key for queries
             this.labId = result.data?.labId || null;
             
-            // Validate currentRoundId
-            if (!this.currentRoundId) {
-                console.error('❌ [CONTROLLER CRITICAL] Server did not provide currentRoundId!');
-                console.error('❌ [CONTROLLER] Cannot proceed without authoritative roundId from server.');
-                return false;
-            }
+            // Set currentRoundId based on stage and roundIndex
+            // Welcome and Intro: currentRoundId = 0
+            // Step1-Step5: currentRoundId = roundIndex (1, 2, or 3)
+            const isWelcomeOrIntro = state.stageClass === 'WelcomeStage' || state.stageClass === 'IntroductionStage';
+            this.currentRoundId = isWelcomeOrIntro ? 0 : this.roundIndex;
             
-            console.log("🔍 [CONTROLLER] State restored from SERVER (authoritative):", {
+            console.log("🔍 [CONTROLLER] State restored from SERVER:", {
                 stageClass: state.stageClass,
                 stageOptions: state.stageOptions,
                 roundIndex: this.roundIndex,
-                currentRoundId: this.currentRoundId
+                currentRoundId: this.currentRoundId,
+                dbRoundId: this.dbRoundId,
+                labId: this.labId
             });
             
             let stage = null;

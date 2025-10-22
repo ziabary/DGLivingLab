@@ -31,7 +31,7 @@ class Suggestion extends BaseModel {
     async getSuggestions(roundId) {
         const sql = `
             SELECT 
-                rs.id,
+                p.id as id,
                 rs.proposal_id,
                 p.text,
                 p.short,
@@ -41,7 +41,7 @@ class Suggestion extends BaseModel {
             FROM ${this.tableName} rs
             JOIN proposals p ON rs.proposal_id = p.id
             WHERE rs.round_id = ?
-            ORDER BY rs.id ASC
+            ORDER BY p.id ASC
         `;
         try {
             return await this.db.all(sql, [roundId]);

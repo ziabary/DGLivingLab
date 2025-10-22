@@ -306,7 +306,7 @@ export default class Step5Result extends AbstractStage {
         if (!tbody) return;
 
         try {
-            const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
             
             // Load cards from database
             console.log('🔍 [DEBUG] Loading cards for round:', roundId);
@@ -371,7 +371,7 @@ export default class Step5Result extends AbstractStage {
                 }
                 
                 // Save impact card to database
-                const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+                const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
                 console.log('🔍 [DEBUG] Saving impact card:', selectedValue, 'for round:', roundId);
                 
                 const result = await saveImpactCard(roundId, selectedValue);

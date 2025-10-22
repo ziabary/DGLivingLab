@@ -37,11 +37,19 @@ router.get('/', async (req, res) => {
             ORDER BY step_order ASC
         `, [currentRound.lab_id]);
         
+        // Calculate roundId for frontend (logical round number)
+        // Welcome and Intro: roundId = 0
+        // Step1-Step5: roundId = round_number (1, 2, or 3)
+        const stepName = currentRound.step_name || 'welcome';
+        const isWelcomeOrIntro = stepName === 'welcome' || stepName === 'introduction' || stepName === 'intro';
+        const roundId = isWelcomeOrIntro ? 0 : (currentRound.round_number ?? 0);
+        
         // Build state data from rounds
         const stateData = {
             labId: currentRound.lab_id,
-            roundId: currentRound.id, // Add database round ID
-            currentStep: currentRound.step_name,
+            roundId: roundId, // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
+            dbRoundId: currentRound.id, // Database primary key for querying data
+            currentStep: stepName,
             currentRoundNumber: currentRound.round_number,
             roundIndex: currentRound.round_number ?? 0,
             status: currentRound.status,

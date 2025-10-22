@@ -1,6 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const Subgroup = require('../models/Subgroup');
+const BaseModel = require('../models/BaseModel');
+const baseModel = new BaseModel();
+
+// GET /api/subgroups/groups - Get all groups
+router.get('/groups', async (req, res) => {
+    try {
+        const groups = await baseModel.db.all('SELECT * FROM groups ORDER BY id');
+        res.json({ success: true, data: groups });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
 
 // GET /api/subgroups - Get all subgroups with hierarchy
 router.get('/', async (req, res) => {

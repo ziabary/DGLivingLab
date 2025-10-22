@@ -77,6 +77,7 @@ router.get('/:roundNumber', async (req, res) => {
         res.json({
             success: true,
             data: {
+                roundId: roundId, // Database round ID where reporters/event card/story are stored
                 eventCard: eventCard || null,
                 reporters: reporters,
                 publics: publics,

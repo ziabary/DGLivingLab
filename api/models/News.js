@@ -58,6 +58,58 @@ class News extends BaseModel {
             throw new Error(`Error deleting news by round: ${error.message}`);
         }
     }
+
+    // Update a specific news item
+    async updateNews(id, content) {
+        const sql = `UPDATE ${this.tableName} SET content = ? WHERE id = ?`;
+        try {
+            const result = await this.db.run(sql, [content, id]);
+            if (result.changes === 0) {
+                throw new Error('News item not found');
+            }
+            return result;
+        } catch (error) {
+            throw new Error(`Error updating news: ${error.message}`);
+        }
+    }
+
+    // Delete a specific news item
+    async deleteNews(id) {
+        const sql = `DELETE FROM ${this.tableName} WHERE id = ?`;
+        try {
+            const result = await this.db.run(sql, [id]);
+            if (result.changes === 0) {
+                throw new Error('News item not found');
+            }
+            return result;
+        } catch (error) {
+            throw new Error(`Error deleting news: ${error.message}`);
+        }
+    }
+
+    // Get news with IDs grouped by reporter for a round
+    async getGroupedByReporterWithIds(roundId) {
+        const sql = `SELECT id, reporter_name, content FROM ${this.tableName} WHERE round_id = ? ORDER BY created_at ASC`;
+        try {
+            const rows = await this.db.all(sql, [roundId]);
+            
+            // Group by reporter name, keeping IDs
+            const grouped = {};
+            rows.forEach(row => {
+                if (!grouped[row.reporter_name]) {
+                    grouped[row.reporter_name] = [];
+                }
+                grouped[row.reporter_name].push({
+                    id: row.id,
+                    content: row.content
+                });
+            });
+            
+            return grouped;
+        } catch (error) {
+            throw new Error(`Error getting grouped news with IDs: ${error.message}`);
+        }
+    }
 }
 
 module.exports = News;

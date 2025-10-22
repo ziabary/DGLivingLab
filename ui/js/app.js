@@ -19,7 +19,8 @@ export class App {
         this.newsModule = null;
         this.currentStage = null;
         this.roundIndex = 0; // 0..2
-        this.currentRoundId = 1; // Database round ID (will be set based on roundIndex + 1 or from state)
+        this.currentRoundId = 0; // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
+        this.dbRoundId = null; // Database primary key for current round (used for API queries in viewer)
         this.labId = null; // Lab ID from database
         this.lastPersistedState = null; // Track last persisted state to avoid unnecessary saves
         this.isInitialized = false; // Flag to prevent multiple initialization
@@ -398,6 +399,7 @@ export class App {
         stageClass: viewerState.stageClass,
         roundIndex: viewerState.roundIndex,
         roundId: viewerState.roundId,
+        dbRoundId: viewerState.dbRoundId,
         story: viewerState.story ? `${viewerState.story.length} chars` : 'null',
         eventCard: viewerState.eventCard ? 'present' : 'null',
         reporters: viewerState.reporters?.length || 0,
@@ -414,7 +416,8 @@ export class App {
       
       // Update app-level state
       this.roundIndex = viewerState.roundIndex ?? 0;
-      this.currentRoundId = viewerState.roundId;
+      this.currentRoundId = viewerState.roundId; // Logical round ID
+      this.dbRoundId = viewerState.dbRoundId; // Database primary key for queries
       this.labId = viewerState.labId;
       
       // Check if stage changed
@@ -575,23 +578,33 @@ export class App {
       return;
     }
     
-    // Update reporter names
-    if (newsData.reporters && newsData.reporters.length > 0) {
-      console.log('📺 [syncNewsFromViewerState] Updating reporter names:', newsData.reporters);
-      this.newsModule.updateReporterNames(newsData.reporters);
-    } else {
-      console.warn('⚠️ [syncNewsFromViewerState] No reporters in news data');
+    // Check ALL changes BEFORE making any modifications
+    // (because modifications can affect subsequent checks)
+    
+    const reportersChanged = JSON.stringify(this.newsModule.customReporterNames) !== JSON.stringify(newsData.reporters || []);
+    const newsItemsChanged = JSON.stringify(this.newsModule.newsItems) !== JSON.stringify(newsData.items || {});
+    
+    const hasChanges = reportersChanged || newsItemsChanged;
+    
+    if (!hasChanges) {
+      console.log('⏭️ [syncNewsFromViewerState] No changes detected, skipping update');
+      return;
     }
     
-    // Update news items
-    if (newsData.items) {
-      console.log('📺 [syncNewsFromViewerState] Updating news items:', Object.keys(newsData.items), 'reporters with', Object.values(newsData.items).flat().length, 'total items');
-      this.newsModule.newsItems = newsData.items;
-      this.newsModule.updateDisplay();
-      console.log('✅ [syncNewsFromViewerState] News display updated');
-    } else {
-      console.warn('⚠️ [syncNewsFromViewerState] No items in news data');
+    // Apply changes
+    if (newsData.reporters && newsData.reporters.length > 0 && reportersChanged) {
+      console.log('📺 [syncNewsFromViewerState] Reporter names changed, updating:', newsData.reporters);
+      this.newsModule.updateReporterNames(newsData.reporters, true); // true = skip display update
     }
+    
+    if (newsData.items && newsItemsChanged) {
+      console.log('📺 [syncNewsFromViewerState] News items changed, updating:', Object.keys(newsData.items), 'reporters with', Object.values(newsData.items).flat().length, 'total items');
+      this.newsModule.newsItems = newsData.items;
+    }
+    
+    // Update display once after all changes
+    console.log('✅ [syncNewsFromViewerState] Changes detected, updating display');
+    this.newsModule.updateDisplay();
   }
   
   async syncStateFromServer(serverState) {
@@ -759,9 +772,17 @@ export class App {
         if (shouldShowNews === false) {
           newsFooter.style.display = "none";
           document.body.classList.add("hide-news");
+          // Pause all news activities to save resources
+          if (this.newsModule) {
+            this.newsModule.pauseAll();
+          }
         } else {
           newsFooter.style.display = "";
           document.body.classList.remove("hide-news");
+          // Resume news activities
+          if (this.newsModule && this.newsModule.newsItems && Object.keys(this.newsModule.newsItems).length > 0) {
+            this.newsModule.resumeAll();
+          }
         }
       }
       

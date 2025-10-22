@@ -43,6 +43,56 @@ router.post('/', async (req, res) => {
     }
 });
 
+// GET /api/suggestions/by-round-number/:roundNumber - Get suggestions from most recent Step3
+// MUST be before /:roundId route to match correctly
+// NOTE: This is a temporary solution. We should refactor to use (roundId, stepId) structure
+router.get('/by-round-number/:roundNumber', async (req, res) => {
+    try {
+        const { roundNumber } = req.params;
+        
+        console.log('🔍 [DEBUG] Fetching suggestions for most recent Step3...');
+        
+        // Find the MOST RECENT Step3's round_id
+        // Step4 immediately follows Step3, so we want the last Step3 that was created
+        const BaseModel = require('../models/BaseModel');
+        const baseModel = new BaseModel();
+        
+        const query = `
+            SELECT id, round_number, created_at
+            FROM rounds 
+            WHERE step_name = 'step3intergroups'
+            ORDER BY created_at DESC 
+            LIMIT 1
+        `;
+        
+        const row = await baseModel.db.get(query);
+        
+        if (!row) {
+            console.warn('⚠️ [DEBUG] No step3intergroups round found');
+            return res.json({
+                success: true,
+                suggestions: []
+            });
+        }
+        
+        console.log('🔍 [DEBUG] Found most recent step3intergroups round_id:', row.id, 'created_at:', row.created_at);
+        const suggestions = await suggestionModel.getSuggestions(row.id);
+        
+        console.log('✅ [DEBUG] Suggestions fetched:', suggestions.length);
+
+        res.json({
+            success: true,
+            suggestions: suggestions
+        });
+    } catch (error) {
+        console.error('❌ [DEBUG] Error fetching suggestions:', error);
+        res.status(500).json({
+            success: false,
+            error: error.message
+        });
+    }
+});
+
 // GET /api/suggestions/:roundId - Get suggestions for a round
 router.get('/:roundId', async (req, res) => {
     try {

@@ -477,7 +477,7 @@ export async function getNews(roundId) {
     }
     
     try {
-        const response = await fetch(`/api/news?roundId=${roundId}`, {
+        const response = await fetch(`/api/news/${roundId}`, {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json'
@@ -518,6 +518,56 @@ export async function addNews(roundId, reporterName, content) {
         return await response.json();
     } catch (error) {
         console.error('Error adding news:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function updateNews(newsId, content) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, message: 'News updated' };
+    }
+    
+    try {
+        const response = await fetch(`/api/news/item/${newsId}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ content })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error updating news:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function deleteNews(newsId) {
+    if (shouldUseMockAPI()) {
+        // Mock implementation
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, message: 'News deleted' };
+    }
+    
+    try {
+        const response = await fetch(`/api/news/item/${newsId}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error deleting news:', error);
         return { success: false, error: error.message };
     }
 }
@@ -762,6 +812,144 @@ export async function getAllSubgroups() {
         return await response.json();
     } catch (error) {
         console.error('Error fetching subgroups:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Advisor API functions
+export async function getAdvisors(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            advisors: []
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/advisors/${roundId}`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching advisors:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function getGroupedAdvisors(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            data: {}
+        };
+    }
+    
+    try {
+        const response = await fetch(`/api/advisors/${roundId}/grouped`, {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching grouped advisors:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function addAdvisor(roundId, name, groupId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, advisor: { id: Date.now(), roundId, name, groupId } };
+    }
+    
+    try {
+        const response = await fetch('/api/advisors', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ roundId, name, groupId })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error adding advisor:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+export async function deleteAdvisor(advisorId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, message: 'Advisor deleted' };
+    }
+    
+    try {
+        const response = await fetch(`/api/advisors/${advisorId}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error deleting advisor:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Get all groups
+export async function getAllGroups() {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return {
+            success: true,
+            data: [
+                { id: 1, name: 'حاکمیت' },
+                { id: 2, name: 'بخش خصوصی' },
+                { id: 3, name: 'جامعه پژوهشی و فعالین اجتماعی' }
+            ]
+        };
+    }
+    
+    try {
+        const response = await fetch('/api/subgroups/groups', {
+            method: 'GET',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching groups:', error);
         return { success: false, error: error.message };
     }
 }
@@ -1085,4 +1273,57 @@ export async function getPreviousApprovedProposals(labId) {
         console.error('Error fetching previous approved proposals:', error);
         return { success: false, error: error.message };
     }
+}
+
+// ==================== Card Holders API ====================
+
+// Get all card holders for a round
+export async function getCardHolders(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, cardHolders: [] };
+    }
+    
+    return await apiRequest('GET', `/api/card-holders/${roundId}`);
+}
+
+// Get card holders by type (vote or story_compliance)
+export async function getCardHoldersByType(roundId, cardType) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, cardHolders: [] };
+    }
+    
+    return await apiRequest('GET', `/api/card-holders/${roundId}/${cardType}`);
+}
+
+// Save card holders for a round
+export async function saveCardHolders(roundId, cardHolders) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        console.log('📝 [MOCK] Saving card holders:', { roundId, count: cardHolders.length });
+        return { success: true, message: `Saved ${cardHolders.length} card holders` };
+    }
+    
+    return await apiRequest('POST', `/api/card-holders/${roundId}`, { cardHolders });
+}
+
+// Delete all card holders for a round
+export async function deleteCardHolders(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, deleted: 0 };
+    }
+    
+    return await apiRequest('DELETE', `/api/card-holders/${roundId}`);
+}
+
+// Get summary of card holders for a round
+export async function getCardHoldersSummary(roundId) {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, summary: { vote: 0, story_compliance: 0, total: 0 } };
+    }
+    
+    return await apiRequest('GET', `/api/card-holders/${roundId}/summary`);
 }

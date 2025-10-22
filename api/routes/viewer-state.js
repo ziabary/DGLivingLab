@@ -7,11 +7,13 @@ const Participant = require('../models/Participant');
 const storyModel = require('../models/Story');
 const eventActionModel = require('../models/EventAction');
 const proposalModel = require('../models/Proposal');
-const suggestionModel = require('../models/Suggestion');
+const Suggestion = require('../models/Suggestion');
 
 const baseModel = new BaseModel();
 const newsModel = new News();
 const participantModel = new Participant();
+const suggestionModel = new Suggestion();
+const voteModel = require('../models/Vote');
 
 /**
  * GET /api/viewer-state
@@ -102,8 +104,14 @@ router.get('/', async (req, res) => {
         // Convert database state to frontend format
         const currentStep = state.step_name || 'welcome';
         const roundIndex = state.round_number || 0;
-        const roundId = state.round_id;
         const labId = state.lab_id;
+        const dbRoundId = state.round_id; // Database primary key for querying data
+        
+        // Calculate roundId for frontend (logical round number)
+        // Welcome and Intro: roundId = 0
+        // Step1-Step5: roundId = roundIndex (1, 2, or 3)
+        const isWelcomeOrIntro = currentStep === 'welcome' || currentStep === 'introduction' || currentStep === 'intro';
+        const roundId = isWelcomeOrIntro ? 0 : roundIndex;
         
         // Calculate timer state
         let timerState = {
@@ -135,11 +143,19 @@ router.get('/', async (req, res) => {
             };
         }
         
-        // CRITICAL FIX: Need to find the actual data round_id for this round_number
-        // The rounds table ID might not match the round_id used in other tables
-        console.log('📺 [VIEWER-STATE] Looking up data round_id for round_number:', roundIndex);
-        const dataRoundId = await findDataRoundId(roundIndex);
-        console.log('📺 [VIEWER-STATE] Found data round_id:', dataRoundId, 'for round_number:', roundIndex);
+        // CRITICAL FIX: For Step1, use the current dbRoundId (we're IN step1)
+        // For other steps (Step2+), find the step1intro round_id for this round_number
+        let dataRoundId;
+        if (currentStep === 'step1intro' || currentStep === 'step1') {
+            // We're in Step1, so use the current database round ID
+            dataRoundId = dbRoundId;
+            console.log('📺 [VIEWER-STATE] Using current dbRoundId for Step1:', dataRoundId);
+        } else {
+            // We're in Step2+, so find the step1intro round for this round_number
+            console.log('📺 [VIEWER-STATE] Looking up data round_id for round_number:', roundIndex);
+            dataRoundId = await findDataRoundId(roundIndex);
+            console.log('📺 [VIEWER-STATE] Found data round_id:', dataRoundId, 'for round_number:', roundIndex);
+        }
         
         // Build comprehensive response with flat structure
         const response = {
@@ -149,7 +165,8 @@ router.get('/', async (req, res) => {
                 currentStep,
                 stageClass: getStageClass(currentStep),
                 roundIndex,
-                roundId,
+                roundId, // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
+                dbRoundId, // Database primary key for the current active round (for API queries)
                 labId,
                 
                 // Timer state
@@ -162,6 +179,7 @@ router.get('/', async (req, res) => {
                 publics: [],
                 proposals: [],
                 suggestions: [],
+                votingResults: {}, // { proposalId: { votesFor, votesAgainst, votesAbstain, totalVoters, approved } }
                 scores: [],
                 results: null,
                 news: null
@@ -186,19 +204,29 @@ router.get('/', async (req, res) => {
                 response.data.eventCard = step2Data.eventCard;
                 response.data.reporters = step2Data.reporters;
             }
+            // For step2, use dataRoundId (where reporters were saved) for news
             response.data.news = await loadNewsData(dataRoundId);
         } else if (currentStep === 'step3intergroups' || currentStep === 'step3') {
             const step3Data = await loadStep3Data(roundIndex, dataRoundId);
             if (step3Data) {
+                response.data.story = step3Data.story;
+                response.data.eventCard = step3Data.eventCard;
                 response.data.proposals = step3Data.proposals;
                 response.data.reporters = step3Data.reporters;
+                response.data.terrorMode = step3Data.terrorMode;
             }
+            // For step3, use dataRoundId (where reporters were saved) for news
             response.data.news = await loadNewsData(dataRoundId);
         } else if (currentStep === 'step4voting' || currentStep === 'step4') {
-            const step4Data = await loadStep4Data(roundIndex, dataRoundId);
+            // For Step4:
+            // - Suggestions are saved in Step3, so we need to query from Step3's round_id
+            // - Voting results are saved to the current round (Step4's dbRoundId)
+            // Use roundId (logical round number), not roundIndex + 1
+            const step3RoundId = await findStep3RoundId(roundId);
+            const step4Data = await loadStep4Data(roundIndex, step3RoundId, dbRoundId);
             if (step4Data) {
                 response.data.suggestions = step4Data.suggestions;
-                response.data.reporters = step4Data.reporters;
+                response.data.votingResults = step4Data.votingResults;
             }
         } else if (currentStep === 'step5result' || currentStep === 'step5') {
             const step5Data = await loadStep5Data(roundIndex, dataRoundId);
@@ -248,6 +276,36 @@ async function findDataRoundId(roundNumber) {
         return null;
     } catch (error) {
         console.error('❌ [findDataRoundId] Error:', error);
+        return null;
+    }
+}
+
+async function findStep3RoundId(roundNumber) {
+    try {
+        // Query to find the MOST RECENT step3intergroups round
+        // Step4 immediately follows Step3, so we want the last Step3 that was created
+        console.log('📺 [findStep3RoundId] Searching for most recent step3intergroups...');
+        
+        const query = `
+            SELECT id, round_number, step_name, created_at
+            FROM rounds 
+            WHERE step_name = 'step3intergroups'
+            ORDER BY created_at DESC 
+            LIMIT 1
+        `;
+        
+        const row = await baseModel.db.get(query);
+        
+        if (row) {
+            console.log('✅ [findStep3RoundId] Found most recent step3intergroups:', row);
+            return row.id;
+        }
+        
+        console.warn('⚠️ [findStep3RoundId] No step3intergroups round found');
+        
+        return null;
+    } catch (error) {
+        console.error('❌ [findStep3RoundId] Error:', error);
         return null;
     }
 }
@@ -326,32 +384,83 @@ async function loadStep2Data(roundIndex, roundId) {
 
 async function loadStep3Data(roundIndex, roundId) {
     try {
+        console.log('📺 [loadStep3Data] Called with roundIndex:', roundIndex, 'roundId:', roundId);
+        
+        // Load story (using 'step2intro' stage - same as Step2)
+        const story = await storyModel.getStory(roundId, 'step2intro');
+        console.log('📺 [loadStep3Data] Story result:', story ? `Found (${story.story_text?.length || 0} chars)` : 'Not found');
+        
+        // Load selected event card from round_events table
+        const eventCard = await baseModel.db.get(`
+            SELECT ec.* FROM event_cards ec
+            JOIN round_events re ON ec.id = re.event_card_id
+            WHERE re.round_id = ?
+            LIMIT 1
+        `, [roundId]);
+        console.log('📺 [loadStep3Data] Event card:', eventCard ? 'Found' : 'Not found');
+        
+        // Check for terror mode (666 event)
+        const terrorEvent = await eventActionModel.getEventActions(roundId);
+        const isTerrorMode = terrorEvent && terrorEvent.some(e => e.event_type === 'terror' || e.proposal_id === 666);
+        console.log('📺 [loadStep3Data] Terror mode:', isTerrorMode);
+        
         // Load proposals
         const proposals = await proposalModel.getProposalsByRound(roundId);
         
         // Load reporters
         const reporters = await participantModel.getReporters(roundId);
         
-        return {
+        const result = {
+            story: story ? story.story_text : null,
+            eventCard: eventCard || null,
             proposals: proposals || [],
-            reporters: reporters || []
+            reporters: reporters || [],
+            terrorMode: isTerrorMode
         };
+        console.log('📺 [loadStep3Data] Returning:', result);
+        
+        return result;
     } catch (error) {
         console.error('Error loading Step3 data:', error);
         return null;
     }
 }
 
-async function loadStep4Data(roundIndex, roundId) {
+async function loadStep4Data(roundIndex, suggestionsRoundId, votingRoundId) {
     try {
-        // Load suggestions
-        const suggestions = await suggestionModel.getSuggestions(roundId);
+        console.log('📺 [loadStep4Data] Called with roundIndex:', roundIndex, 'suggestionsRoundId:', suggestionsRoundId, 'votingRoundId:', votingRoundId);
         
-        return {
-            suggestions: suggestions || []
+        // Load suggestions from Step3's round_id
+        const suggestions = await suggestionModel.getSuggestions(suggestionsRoundId);
+        console.log('📺 [loadStep4Data] Suggestions:', suggestions?.length || 0, 'items from roundId:', suggestionsRoundId);
+        
+        // Load voting results from current round (Step4's dbRoundId)
+        const votingResultsArray = await voteModel.getVotingResults(votingRoundId);
+        console.log('📺 [loadStep4Data] Voting results:', votingResultsArray?.length || 0, 'items from roundId:', votingRoundId);
+        
+        // Convert voting results array to object keyed by proposal_id for easy lookup
+        const votingResults = {};
+        if (votingResultsArray && votingResultsArray.length > 0) {
+            votingResultsArray.forEach(vote => {
+                votingResults[vote.proposal_id] = {
+                    votesFor: vote.votes_for,
+                    votesAgainst: vote.votes_against,
+                    votesAbstain: vote.votes_abstain,
+                    totalVoters: vote.total_voters,
+                    approved: vote.approved === 1
+                };
+            });
+        }
+        
+        const result = {
+            suggestions: suggestions || [],
+            votingResults: votingResults
         };
+        console.log('📺 [loadStep4Data] Returning:', result.suggestions.length, 'suggestions,', Object.keys(result.votingResults).length, 'voting results');
+        
+        return result;
     } catch (error) {
-        console.error('Error loading Step4 data:', error);
+        console.error('❌ [loadStep4Data] Error:', error);
         return null;
     }
 }
@@ -375,8 +484,9 @@ async function loadNewsData(roundId) {
     try {
         console.log('📺 [loadNewsData] Called with roundId:', roundId);
         
-        const newsGrouped = await newsModel.getGroupedByReporter(roundId);
-        console.log('📺 [loadNewsData] Grouped news:', newsGrouped);
+        // Use getGroupedByReporterWithIds to include news IDs for edit/delete functionality
+        const newsGrouped = await newsModel.getGroupedByReporterWithIds(roundId);
+        console.log('📺 [loadNewsData] Grouped news with IDs:', newsGrouped);
         
         const reporters = Object.keys(newsGrouped);
         console.log('📺 [loadNewsData] Reporters:', reporters);

@@ -853,6 +853,7 @@ body.hide-news .timer-content {
   padding: 1rem;
   color: white;
   text-align: center;
+  max-width: 33%;
 }
 .voting-card h2 {
   font-size: 1.5rem;

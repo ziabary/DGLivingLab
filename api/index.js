@@ -15,6 +15,7 @@ const subgroupsRouter = require('./routes/subgroups');
 const stateRouter = require('./routes/state');
 const storiesRouter = require('./routes/stories');
 const scoresRouter = require('./routes/scores');
+const cardHoldersRouter = require('./routes/cardHolders');
 
 // Import middleware
 const errorHandler = require('./middleware/errorHandler');
@@ -61,6 +62,7 @@ app.use('/api/subgroups', subgroupsRouter);
 app.use('/api/state', stateRouter);
 app.use('/api/stories', storiesRouter);
 app.use('/api/scores', scoresRouter);
+app.use('/api/card-holders', cardHoldersRouter);
 
 // API health check
 app.get('/api/health', (req, res) => {

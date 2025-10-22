@@ -12,9 +12,21 @@ export default class Step4Voting extends AbstractStage {
       autoStart: true,
       ...options,
     });
+    this.liveState = {
+      suggestions: [],
+      votingResults: {}
+    }; // For viewer mode - initialize with empty data
+    this.suggestions = []; // Store suggestions
   }
 
    renderContent() {
+     // Check if we're in viewer mode
+     const isViewerMode = this.app?.isViewerMode || false;
+     
+     if (isViewerMode) {
+       return this.renderViewerContent();
+     }
+     
      return `
              <div class="content-section">
                  <div id="voting-cards" class="voting-cards"></div>
@@ -22,27 +34,132 @@ export default class Step4Voting extends AbstractStage {
              </div>
          `;
    }
+   
+   renderViewerContent() {
+     const suggestions = this.liveState?.suggestions || [];
+     const votingResults = this.liveState?.votingResults || {};
+     
+     return `
+       <style>
+         .vote-display {
+           display: flex;
+           justify-content: space-between;
+           align-items: center;
+           padding: 0.8rem 1rem;
+           background: rgba(255, 255, 255, 0.05);
+           border-radius: 0.5rem;
+           margin-bottom: 0.5rem;
+         }
+         .vote-label {
+           font-size: 1.2rem;
+           color: #ecf0f1;
+           font-weight: 500;
+         }
+         .vote-value {
+           font-size: 1.5rem;
+           font-weight: bold;
+           min-width: 60px;
+           text-align: center;
+           padding: 0.3rem 0.8rem;
+           border-radius: 0.3rem;
+         }
+         .vote-value.yes {
+           color: #27ae60;
+           background: rgba(39, 174, 96, 0.2);
+         }
+         .vote-value.abstain {
+           color: #f39c12;
+           background: rgba(243, 156, 18, 0.2);
+         }
+         .vote-value.no {
+           color: #e74c3c;
+           background: rgba(231, 76, 60, 0.2);
+         }
+       </style>
+       <div class="content-section" style="padding: 2rem;">
+         <h2 style="text-align: center; color: #3498db; margin-bottom: 2rem; font-size: 2rem;">رأی‌گیری</h2>
+         <div id="voting-cards" class="voting-cards">
+           ${suggestions.length > 0 ? suggestions.map(s => this.renderViewerCard(s, votingResults[s.id])).join('') : '<p style="text-align: center; color: #95a5a6;">در انتظار پیشنهادات...</p>'}
+         </div>
+       </div>
+     `;
+   }
+   
+   renderViewerCard(suggestion, votes) {
+     const id = suggestion?.id ?? "";
+     const text = suggestion?.text ?? suggestion?.description ?? "";
+     const short = suggestion?.short ?? suggestion?.description ?? "";
+     
+     const votesFor = votes?.votesFor || 0;
+     const votesAgainst = votes?.votesAgainst || 0;
+     const votesAbstain = votes?.votesAbstain || 0;
+     const total = votesFor + votesAgainst + votesAbstain;
+     const approved = votes?.approved || false;
+     
+     return `
+       <div class="voting-card ${approved ? 'voting-card-approved' : ''}" data-id="${id}">
+         <h2>مصوبه ${id}</h2>
+         <div class="voting-card-description" style="margin-bottom: 1rem;">
+           ${short}
+         </div>
+         ${text !== short ? `
+         <div class="voting-card-full-text" style="margin-bottom: 1rem; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px; font-size: 0.9rem; line-height: 1.6;">
+           ${text}
+         </div>
+         ` : ''}
+         <div class="voting-card-votes">
+           <div class="vote-display">
+             <span class="vote-label">موافق:</span>
+             <span class="vote-value yes">${votesFor}</span>
+           </div>
+           <div class="vote-display">
+             <span class="vote-label">ممتنع:</span>
+             <span class="vote-value abstain">${votesAbstain}</span>
+           </div>
+           <div class="vote-display">
+             <span class="vote-label">مخالف:</span>
+             <span class="vote-value no">${votesAgainst}</span>
+           </div>
+         </div>
+         ${total > 0 ? `<div style="text-align: center; margin-top: 1rem; color: #95a5a6;">جمع آرا: ${total}</div>` : ''}
+       </div>
+     `;
+   }
 
-   async bindEvents() {
-     const container = document.getElementById("voting-cards");
-     const btn = document.getElementById("submit-votes");
-     
-     // Get roundId and load suggestions from database
-     const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
-     console.log('🔍 [DEBUG] Loading suggestions for round:', roundId);
-     
-     const res = await getSuggestions(roundId);
-     console.log('🔍 [DEBUG] Suggestions result:', res);
-     
-     const suggestions = res && res.success ? res.suggestions : [];
-     if (container) {
-       container.innerHTML = suggestions.map((s) => this.renderCard(s)).join("");
-       if (suggestions.length < 3) container.classList.add('few');
-       else container.classList.remove('few');
-       
-       // Add vote change listeners for real-time background updates
-       this.addVoteListeners();
-     }
+  async bindEvents() {
+    // Check if viewer mode
+    const isViewerMode = this.app?.isViewerMode || false;
+    
+    if (isViewerMode) {
+      // Viewer mode: data comes from comprehensive /api/viewer-state endpoint
+      console.log('📺 [VIEWER] Step4 in viewer mode - data comes from comprehensive endpoint');
+      return;
+    }
+    
+    const container = document.getElementById("voting-cards");
+    const btn = document.getElementById("submit-votes");
+    
+    // Get round number for loading suggestions
+    // Suggestions are saved in Step3, so we need to query by round_number (not dbRoundId)
+    // roundIndex for Step1-5 is already the round number (1, 2, 3), not 0-based
+    const roundNumber = this.roundIndex;
+    console.log('🔍 [DEBUG] Loading suggestions for round number:', roundNumber, '(roundIndex:', this.roundIndex, ')');
+    
+    // Use the new by-round-number endpoint
+    const res = await fetch(`/api/suggestions/by-round-number/${roundNumber}`).then(r => r.json());
+    console.log('🔍 [DEBUG] Suggestions result:', res);
+    
+    const suggestions = res && res.success ? res.suggestions : [];
+    this.suggestions = suggestions; // Store for later use
+    
+    if (container) {
+      container.innerHTML = suggestions.map((s) => this.renderCard(s)).join("");
+      if (suggestions.length < 3) container.classList.add('few');
+      else container.classList.remove('few');
+      
+      // Add vote change listeners for real-time background updates
+      this.addVoteListeners();
+    }
     if (btn) {
       btn.addEventListener("click", async () => {
         // Validate each card has at least one vote
@@ -77,7 +194,7 @@ export default class Step4Voting extends AbstractStage {
         }
         
         // ذخیره در دیتابیس
-        const roundId = this.app?.currentRoundId || (this.roundIndex + 1);
+        const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
         console.log('🔍 [DEBUG] Saving voting results for round:', roundId);
         console.log('🔍 [DEBUG] Voting data:', votingData);
         
@@ -86,8 +203,10 @@ export default class Step4Voting extends AbstractStage {
           console.log('✅ [DEBUG] Voting results saved successfully');
           showToast("آرا با موفقیت ثبت شد", { type: "success" });
           
-          if (this.app && typeof this.app.setStage === "function") {
-            this.app.setStage("stepResult");
+          // Navigate to Step5 (Result)
+          if (this.app && typeof this.app.gotoStage === "function") {
+            const Step5Result = (await import('./Step5Result.js')).default;
+            this.app.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
           }
         } else {
           console.error('❌ [DEBUG] Failed to save voting results:', result.error);
@@ -127,11 +246,53 @@ export default class Step4Voting extends AbstractStage {
      cards.forEach(card => {
        const inputs = card.querySelectorAll('.vote');
        inputs.forEach(input => {
+         // Update background on input
          input.addEventListener('input', () => {
            this.updateCardBackground(card);
          });
+         
+         // Save to database on blur (when user leaves the input)
+         input.addEventListener('blur', async () => {
+           await this.saveVoteToDatabase(card);
+         });
        });
      });
+   }
+   
+   async saveVoteToDatabase(card) {
+     try {
+       const proposalId = Number(card.getAttribute('data-id'));
+       const yes = Number(card.querySelector('.vote.yes')?.value || '0');
+       const abstain = Number(card.querySelector('.vote.abstain')?.value || '0');
+       const no = Number(card.querySelector('.vote.no')?.value || '0');
+       
+       // Only save if at least one vote is entered
+       if (yes + abstain + no === 0) {
+         return;
+       }
+       
+       const total = yes + abstain + no;
+       const votingData = [{
+         proposalId: proposalId,
+         votesFor: yes,
+         votesAgainst: no,
+         votesAbstain: abstain,
+         totalVoters: total,
+         approved: yes > (total * 0.5)
+       }];
+       
+       const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+       console.log('💾 [DEBUG] Auto-saving vote for proposal', proposalId, ':', votingData[0]);
+       
+       const result = await saveVotingResults(roundId, votingData);
+       if (result.success) {
+         console.log('✅ [DEBUG] Vote auto-saved for proposal', proposalId);
+       } else {
+         console.error('❌ [DEBUG] Failed to auto-save vote:', result.error);
+       }
+     } catch (error) {
+       console.error('❌ [DEBUG] Error auto-saving vote:', error);
+     }
    }
 
    updateCardBackground(card) {
@@ -147,8 +308,43 @@ export default class Step4Voting extends AbstractStage {
      }
    }
 
-   // Do not auto-advance when timer ends in Step 3
-   onTimerComplete() {
-     playSiren();
-   }
+  // Update from comprehensive viewer state (called by app.js)
+  updateFromViewerState(viewerState) {
+    console.log('📺 [Step4] Updating from viewer state:', viewerState);
+    
+    // Check if this is the first update (no suggestions yet)
+    const isFirstUpdate = !this.liveState.suggestions || this.liveState.suggestions.length === 0;
+    
+    // Check if voting results changed
+    const oldVotingResults = JSON.stringify(this.liveState?.votingResults || {});
+    const newVotingResults = JSON.stringify(viewerState.votingResults || {});
+    const votingResultsChanged = oldVotingResults !== newVotingResults;
+    
+    // Check if suggestions changed
+    const oldSuggestions = JSON.stringify(this.liveState?.suggestions || []);
+    const newSuggestions = JSON.stringify(viewerState.suggestions || []);
+    const suggestionsChanged = oldSuggestions !== newSuggestions;
+    
+    // Update live state with suggestions and voting results
+    this.liveState = {
+      suggestions: viewerState.suggestions || [],
+      votingResults: viewerState.votingResults || {}
+    };
+    
+    // If in viewer mode, re-render if it's first update or if data changed
+    if (this.app?.isViewerMode && (isFirstUpdate || votingResultsChanged || suggestionsChanged)) {
+      const contentArea = document.querySelector('.timer-content');
+      if (contentArea) {
+        contentArea.innerHTML = this.renderViewerContent();
+        console.log('✅ [Step4] Viewer content updated - firstUpdate:', isFirstUpdate, 'votingResults changed:', votingResultsChanged, 'suggestions changed:', suggestionsChanged);
+      }
+    } else if (this.app?.isViewerMode) {
+      console.log('📺 [Step4] No changes detected, skipping re-render');
+    }
+  }
+
+  // Do not auto-advance when timer ends in Step 4
+  onTimerComplete() {
+    playSiren();
+  }
 }
