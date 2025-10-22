@@ -90,8 +90,11 @@ class News extends BaseModel {
     // Get news with IDs grouped by reporter for a round
     async getGroupedByReporterWithIds(roundId) {
         const sql = `SELECT id, reporter_name, content FROM ${this.tableName} WHERE round_id = ? ORDER BY created_at ASC`;
+        console.log('📰 [NEWS MODEL] getGroupedByReporterWithIds called with roundId:', roundId);
+        console.log('📰 [NEWS MODEL] SQL:', sql);
         try {
             const rows = await this.db.all(sql, [roundId]);
+            console.log('📰 [NEWS MODEL] Query returned', rows.length, 'rows:', rows);
             
             // Group by reporter name, keeping IDs
             const grouped = {};
@@ -105,8 +108,10 @@ class News extends BaseModel {
                 });
             });
             
+            console.log('📰 [NEWS MODEL] Grouped result:', grouped);
             return grouped;
         } catch (error) {
+            console.error('📰 [NEWS MODEL] Error:', error);
             throw new Error(`Error getting grouped news with IDs: ${error.message}`);
         }
     }

@@ -4,13 +4,12 @@ import { getRawScores, saveImpactCard, getRoundCards, getApprovedProposals, getI
 import playSiren from '../siren.js';
 
 export default class Step5Result extends AbstractStage {
-    constructor({ roundIndex = 0, ...options } = {}) {
+    constructor(options = {}) {
         super({ 
             durationMinutes: 10, 
             title: 'نتیجه مرحله', 
             showNews: false, 
             autoStart: true, 
-            roundIndex, 
             ...options 
         });
         this.selectedEffectCard = null;
@@ -83,7 +82,7 @@ export default class Step5Result extends AbstractStage {
                 </table>
             </div>
             <div style="text-align: left; margin-top: 2rem;">
-                ${this.roundIndex < 2 ? 
+                ${this.app?.roundId ?? 1 < 2 ? 
                     '<button id="next-round-btn" class="btn">شروع دور بعدی</button>' : 
                     '<button id="final-results-btn" class="btn">نتایج نهایی</button>'
                 }
@@ -306,7 +305,7 @@ export default class Step5Result extends AbstractStage {
         if (!tbody) return;
 
         try {
-            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+            const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
             
             // Load cards from database
             console.log('🔍 [DEBUG] Loading cards for round:', roundId);
@@ -371,7 +370,7 @@ export default class Step5Result extends AbstractStage {
                 }
                 
                 // Save impact card to database
-                const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+                const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
                 console.log('🔍 [DEBUG] Saving impact card:', selectedValue, 'for round:', roundId);
                 
                 const result = await saveImpactCard(roundId, selectedValue);

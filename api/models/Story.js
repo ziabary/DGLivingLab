@@ -80,9 +80,9 @@ class Story extends BaseModel {
 
     /**
      * Get previous round stories for the same lab
-     * @param {number} currentRoundId - The current round ID
+     * @param {number} dbRoundId - The database round ID (primary key)
      */
-    async getPreviousStories(currentRoundId) {
+    async getPreviousStories(dbRoundId) {
         const sql = `
             SELECT rs.*, r.round_number
             FROM round_stories rs
@@ -98,7 +98,7 @@ class Story extends BaseModel {
         `;
         
         try {
-            const stories = await this.db.all(sql, [currentRoundId, currentRoundId, currentRoundId]);
+            const stories = await this.db.all(sql, [dbRoundId, dbRoundId, dbRoundId]);
             return stories;
         } catch (error) {
             console.error('Error getting previous stories:', error);

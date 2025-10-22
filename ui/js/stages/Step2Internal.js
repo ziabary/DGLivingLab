@@ -3,8 +3,8 @@ import { getReporters, getAllSubgroups, getPlayerProfiles, savePlayerProfiles, s
 import showToast from '../toast.js';
 
 export default class Step2Internal extends AbstractStage {
-    constructor({ roundIndex = 0 } = {}) {
-        super({ durationMinutes: 20, title: 'مذاکرات درون گروهی', showNews: true, autoStart: true, roundIndex });
+    constructor() {
+        super({ durationMinutes: 20, title: 'مذاکرات درون گروهی', showNews: true, autoStart: true });
         this.subgroups = [];
         this.playerData = [];
         this.advisors = [];
@@ -21,8 +21,9 @@ export default class Step2Internal extends AbstractStage {
             return this.renderViewerContent();
         }
         
-        const roundLabels = ['دور اول', 'دور دوم', 'دور سوم'];
-        const round = roundLabels[this.roundIndex] || '';
+        const roundId = this.app?.roundId ?? 0;
+        const roundLabels = ['', 'دور اول', 'دور دوم', 'دور سوم', 'دور چهارم'];
+        const round = roundLabels[roundId] || '';
         
         // Render public man and advisors info
         const publicManHTML = this.renderPublicManAndAdvisors();
@@ -267,8 +268,7 @@ export default class Step2Internal extends AbstractStage {
 
     async bindEvents() {
         console.log('🔍 [DEBUG] Step2Internal bindEvents called');
-        console.log('🔍 [DEBUG] this.roundIndex:', this.roundIndex);
-        console.log('🔍 [DEBUG] this.app.currentRoundId:', this.app?.currentRoundId);
+        console.log('🔍 [DEBUG] app state: roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, 'dbRoundId:', this.app?.dbRoundId);
         
         // Check if viewer mode
         const isViewerMode = this.app?.isViewerMode || false;
@@ -333,7 +333,7 @@ export default class Step2Internal extends AbstractStage {
     
     async loadAdvisorsAndGroups() {
         try {
-            const roundId = this.app?.dbRoundId || this.app?.currentRoundId;
+            const roundId = this.app?.dbRoundId;
             if (!roundId) {
                 console.warn('⚠️ Cannot load advisors: roundId not set');
                 return;
@@ -435,39 +435,39 @@ export default class Step2Internal extends AbstractStage {
 
     async loadReportersAndInitNews(readOnly = false) {
         try {
-            console.log('🔍 [DEBUG] ===== ROUND ID CALCULATION =====');
-            console.log('🔍 [DEBUG] this.roundIndex:', this.roundIndex);
-            console.log('🔍 [DEBUG] this.app.currentRoundId:', this.app?.currentRoundId);
+            console.log('🔍 [DEBUG] ===== LOADING REPORTERS AND NEWS =====');
+            console.log('🔍 [DEBUG] app state: roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, 'dbRoundId:', this.app?.dbRoundId);
             
-            // CRITICAL FIX: Use app.dbRoundId for database queries
-            // dbRoundId is the database primary key, currentRoundId is logical (0, 1, 2, 3)
+            // Use dbRoundId for database queries
+            // dbRoundId is the database primary key from server
             if (!this.app?.dbRoundId) {
                 console.error('❌ [CRITICAL] app.dbRoundId is not set! Cannot load news.');
                 console.error('❌ [CRITICAL] Make sure the app initializes dbRoundId from the database.');
                 return;
             }
             
-            const dbRoundId = this.app.dbRoundId;
+            // ✅ Use centrally managed dbRoundId values from app
+            const step1DbRoundId = this.app.step1DbRoundId; // For news/participants
+            const roundId = this.app.roundId ?? 1; // Logical round
             
-            // For fetching Step1 state (reporters), use roundIndex directly
-            // roundIndex (0,1,2) maps to the round number in Step1 state
-            const roundNumber = this.roundIndex !== null && this.roundIndex !== undefined ? 
-                this.roundIndex : 0;
-            
-            console.log('🔍 [DEBUG] ✅ Using dbRoundId:', dbRoundId, '(from app - database primary key)');
-            console.log('🔍 [DEBUG] ✅ Using roundNumber:', roundNumber, '(for Step1 state fetch)');
+            console.log('🔍 [DEBUG] ✅ Using step1DbRoundId:', step1DbRoundId, '(centrally managed for news/participants)');
+            console.log('🔍 [DEBUG] ✅ Using roundId:', roundId, '(logical round for Step1 state fetch)');
             console.log('🔍 [DEBUG] ================================');
             
-            const step1State = await getStep1State(roundNumber);
+            if (!step1DbRoundId) {
+                console.error('❌ [DEBUG] step1DbRoundId not available from app');
+                return;
+            }
+            
+            const step1State = await getStep1State(roundId);
             if (!step1State.success || !step1State.data) {
                 console.error('❌ [DEBUG] Failed to get Step1 state for reporters');
                 return;
             }
             
             const reporters = step1State.data.reporters || [];
-            const step1RoundId = step1State.data.roundId; // Use this for loading news
             console.log('✅ [DEBUG] Reporters loaded from Step1 state:', reporters);
-            console.log('✅ [DEBUG] Step1 roundId (for news):', step1RoundId);
+            console.log('✅ [DEBUG] Using centrally managed step1DbRoundId for news:', step1DbRoundId);
             
             if (reporters && reporters.length > 0) {
                 console.log('✅ [DEBUG] Reporters found:', reporters);
@@ -494,9 +494,9 @@ export default class Step2Internal extends AbstractStage {
                         console.error('❌ [DEBUG] updateReporterNames is not a function!');
                     }
                     
-                    // Load news from API - use step1RoundId (where reporters were saved)
-                    console.log('📰 [DEBUG] Loading news with step1RoundId:', step1RoundId);
-                    await this.app.newsModule.loadNewsFromAPI(step1RoundId);
+                    // Load news from API - use step1DbRoundId (database ID where reporters/news are saved)
+                    console.log('📰 [DEBUG] Loading news with step1DbRoundId:', step1DbRoundId);
+                    await this.app.newsModule.loadNewsFromAPI(step1DbRoundId);
                     
                     // Start news cycle if not already running
                     if (!this.app.newsModule.isRunning) {
@@ -550,14 +550,14 @@ export default class Step2Internal extends AbstractStage {
             });
 
             // Load existing player data
-            if (!this.app?.currentRoundId) {
-                console.error('❌ Cannot load player profiles: currentRoundId not set');
+            if (!this.app?.dbRoundId) {
+                console.error('❌ Cannot load player profiles: dbRoundId not set');
                 return;
             }
-            const roundId = this.app.dbRoundId || this.app.currentRoundId;
-            console.log('🔍 [DEBUG] Loading player profiles for round:', roundId);
+            const dbRoundId = this.app.dbRoundId;
+            console.log('🔍 [DEBUG] Loading player profiles for dbRoundId:', dbRoundId, '(roundId:', this.app.roundId, 'stepId:', this.app.stepId, ')');
             
-            const playersResult = await getPlayerProfiles(roundId);
+            const playersResult = await getPlayerProfiles(dbRoundId);
             if (playersResult.success) {
                 this.playerData = playersResult.players;
                 console.log('✅ [DEBUG] Player profiles loaded:', this.playerData.length);
@@ -795,12 +795,14 @@ export default class Step2Internal extends AbstractStage {
         }
         
         try {
-            if (!this.app?.currentRoundId) {
+            const dbRoundId = this.app?.dbRoundId;
+            if (!dbRoundId) {
+                console.warn('⚠️ [Step2] No dbRoundId available');
                 showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
                 return;
             }
-            const roundId = this.app.dbRoundId || this.app.currentRoundId;
-            const result = await savePlayerProfiles(roundId, players);
+            console.log('💾 [Step2] Saving player profiles to dbRoundId:', dbRoundId, '(roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, ')');
+            const result = await savePlayerProfiles(dbRoundId, players);
             
             if (result.success) {
                 showToast(`اطلاعات ${players.length} شرکت‌کننده با موفقیت ذخیره شد`, { type: 'success' });
@@ -941,13 +943,14 @@ export default class Step2Internal extends AbstractStage {
         }
         
         try {
-            if (!this.app?.currentRoundId) {
+            const dbRoundId = this.app?.dbRoundId;
+            if (!dbRoundId) {
+                console.warn('⚠️ [Step2] No dbRoundId available');
                 showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
                 return;
             }
-            
-            const roundId = this.app.dbRoundId || this.app.currentRoundId;
-            const result = await addAdvisor(roundId, name, groupId);
+            console.log('💾 [Step2] Adding advisor to dbRoundId:', dbRoundId, '(roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, ')');
+            const result = await addAdvisor(dbRoundId, name, groupId);
             
             if (result.success) {
                 showToast('مشاور با موفقیت افزوده شد', { type: 'success' });
@@ -968,17 +971,17 @@ export default class Step2Internal extends AbstractStage {
         try {
             console.log('🔍 [DEBUG] Opening card holders modal...');
             
-            if (!this.app?.currentRoundId) {
-                console.error('❌ Cannot load card holders: currentRoundId not set');
+            const dbRoundId = this.app?.dbRoundId;
+            if (!dbRoundId) {
+                console.error('❌ Cannot load card holders: dbRoundId not set');
                 showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
                 return;
             }
             
-            const roundId = this.app.dbRoundId || this.app.currentRoundId;
-            console.log('🔍 [DEBUG] Loading card holders for round:', roundId);
+            console.log('🔍 [DEBUG] Loading card holders for dbRoundId:', dbRoundId, '(roundId:', this.app.roundId, 'stepId:', this.app.stepId, ')');
             
             // Load existing card holders
-            const result = await getCardHolders(roundId);
+            const result = await getCardHolders(dbRoundId);
             let cardHoldersData = [];
             
             if (result.success) {
@@ -1236,12 +1239,16 @@ export default class Step2Internal extends AbstractStage {
         }
         
         try {
-            if (!this.app?.currentRoundId) {
+            // Use dbRoundId (database primary key) for saving
+            const dbRoundId = this.app?.dbRoundId;
+            if (!dbRoundId) {
+                console.warn('⚠️ [Step2] No dbRoundId available');
                 showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
                 return;
             }
-            const roundId = this.app.dbRoundId || this.app.currentRoundId;
-            const result = await saveCardHolders(roundId, cardHolders);
+            
+            console.log('💾 [Step2] Saving card holders to dbRoundId:', dbRoundId, '(roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, ')');
+            const result = await saveCardHolders(dbRoundId, cardHolders);
             
             if (result.success) {
                 showToast(`اطلاعات ${cardHolders.length} دارنده کارت با موفقیت ذخیره شد`, { type: 'success' });
@@ -1250,7 +1257,7 @@ export default class Step2Internal extends AbstractStage {
                 showToast('خطا در ذخیره اطلاعات: ' + result.error, { type: 'error' });
             }
         } catch (error) {
-            console.error('Error saving card holders:', error);
+            console.error('❌ [Step2] Error saving card holders:', error);
             showToast('خطا در ذخیره اطلاعات', { type: 'error' });
         }
     }
@@ -1296,9 +1303,9 @@ export default class Step2Internal extends AbstractStage {
     // Fetch live state from server
     async fetchLiveState() {
         try {
-            const roundNumber = this.roundIndex || 1;
-            console.log('🔍 [VIEWER] Fetching Step2 state for roundNumber:', roundNumber);
-            const result = await getStep2State(roundNumber);
+            const roundId = this.app?.roundId ?? 1; // Logical round
+            console.log('🔍 [VIEWER] Fetching Step2 state for roundId:', roundId);
+            const result = await getStep2State(roundId);
             
             console.log('🔍 [VIEWER] Received Step2 state:', result);
             
@@ -1335,14 +1342,14 @@ export default class Step2Internal extends AbstractStage {
                 return;
             }
             
-            if (!this.app?.currentRoundId) {
-                console.warn('⚠️ [VIEWER] currentRoundId not set, cannot fetch news');
+            if (!this.app?.dbRoundId) {
+                console.warn('⚠️ [VIEWER] dbRoundId not set, cannot fetch news');
                 return;
             }
-            const currentRoundId = this.app.currentRoundId;
+            const dbRoundId = this.app.dbRoundId;
             
             // Reload news from API
-            await this.app.newsModule.loadNewsFromAPI(currentRoundId);
+            await this.app.newsModule.loadNewsFromAPI(dbRoundId);
             
         } catch (error) {
             console.error('❌ [VIEWER] Error fetching news updates:', error);

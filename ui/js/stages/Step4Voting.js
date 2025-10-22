@@ -141,9 +141,8 @@ export default class Step4Voting extends AbstractStage {
     
     // Get round number for loading suggestions
     // Suggestions are saved in Step3, so we need to query by round_number (not dbRoundId)
-    // roundIndex for Step1-5 is already the round number (1, 2, 3), not 0-based
-    const roundNumber = this.roundIndex;
-    console.log('🔍 [DEBUG] Loading suggestions for round number:', roundNumber, '(roundIndex:', this.roundIndex, ')');
+    const roundNumber = this.app?.roundId ?? 1;
+    console.log('🔍 [DEBUG] Loading suggestions for round number:', roundNumber, '(roundId:', this.app?.roundId ?? 1, ')');
     
     // Use the new by-round-number endpoint
     const res = await fetch(`/api/suggestions/by-round-number/${roundNumber}`).then(r => r.json());
@@ -194,7 +193,7 @@ export default class Step4Voting extends AbstractStage {
         }
         
         // ذخیره در دیتابیس
-        const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+        const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
         console.log('🔍 [DEBUG] Saving voting results for round:', roundId);
         console.log('🔍 [DEBUG] Voting data:', votingData);
         
@@ -206,7 +205,7 @@ export default class Step4Voting extends AbstractStage {
           // Navigate to Step5 (Result)
           if (this.app && typeof this.app.gotoStage === "function") {
             const Step5Result = (await import('./Step5Result.js')).default;
-            this.app.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
+            this.app.gotoStage(new Step5Result());
           }
         } else {
           console.error('❌ [DEBUG] Failed to save voting results:', result.error);
@@ -259,36 +258,43 @@ export default class Step4Voting extends AbstractStage {
      });
    }
    
-   async saveVoteToDatabase(card) {
-     try {
-       const proposalId = Number(card.getAttribute('data-id'));
-       const yes = Number(card.querySelector('.vote.yes')?.value || '0');
-       const abstain = Number(card.querySelector('.vote.abstain')?.value || '0');
-       const no = Number(card.querySelector('.vote.no')?.value || '0');
-       
-       // Only save if at least one vote is entered
-       if (yes + abstain + no === 0) {
-         return;
-       }
-       
-       const total = yes + abstain + no;
-       const votingData = [{
-         proposalId: proposalId,
-         votesFor: yes,
-         votesAgainst: no,
-         votesAbstain: abstain,
-         totalVoters: total,
-         approved: yes > (total * 0.5)
-       }];
-       
-       const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
-       console.log('💾 [DEBUG] Auto-saving vote for proposal', proposalId, ':', votingData[0]);
-       
-       const result = await saveVotingResults(roundId, votingData);
-       if (result.success) {
-         console.log('✅ [DEBUG] Vote auto-saved for proposal', proposalId);
-       } else {
-         console.error('❌ [DEBUG] Failed to auto-save vote:', result.error);
+  async saveVoteToDatabase(card) {
+    try {
+      const proposalId = Number(card.getAttribute('data-id'));
+      const yes = Number(card.querySelector('.vote.yes')?.value || '0');
+      const abstain = Number(card.querySelector('.vote.abstain')?.value || '0');
+      const no = Number(card.querySelector('.vote.no')?.value || '0');
+      
+      // Only save if at least one vote is entered
+      if (yes + abstain + no === 0) {
+        return;
+      }
+      
+      const total = yes + abstain + no;
+      const votingData = [{
+        proposalId: proposalId,
+        votesFor: yes,
+        votesAgainst: no,
+        votesAbstain: abstain,
+        totalVoters: total,
+        approved: yes > (total * 0.5)
+      }];
+      
+      // Use dbRoundId (database primary key) for saving
+      // Votes are saved to the current step's database round
+      const dbRoundId = this.app?.dbRoundId;
+      if (!dbRoundId) {
+        console.warn('⚠️ [Step4] No dbRoundId available, skipping auto-save');
+        return;
+      }
+      console.log('💾 [Step4] Auto-saving vote for proposal', proposalId, 'to dbRoundId:', dbRoundId, '(roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, ')');
+      console.log('💾 [Step4] Vote data:', votingData[0]);
+      
+      const result = await saveVotingResults(dbRoundId, votingData);
+      if (result.success) {
+        console.log('✅ [Step4] Vote auto-saved for proposal', proposalId);
+      } else {
+        console.error('❌ [Step4] Failed to auto-save vote:', result.error);
        }
      } catch (error) {
        console.error('❌ [DEBUG] Error auto-saving vote:', error);

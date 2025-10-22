@@ -4,6 +4,58 @@ const database = require('../utils/database');
 
 // Application state management endpoints using rounds table
 
+// Helper function to map step_name to (round_id, step_id)
+function getStepMapping(stepName) {
+    const mappings = {
+        // Round 0: Welcome & Intro
+        'welcome': { roundId: 0, stepId: 1 },
+        'introduction': { roundId: 0, stepId: 2 },
+        'intro': { roundId: 0, stepId: 2 },
+        
+        // Game rounds 1-4: Steps 1-5
+        'step1intro': { stepId: 1 },
+        'step1': { stepId: 1 },
+        'step2internal': { stepId: 2 },
+        'step2': { stepId: 2 },
+        'step3intergroups': { stepId: 3 },
+        'step3': { stepId: 3 },
+        'step4voting': { stepId: 4 },
+        'step4': { stepId: 4 },
+        'step5result': { stepId: 5 },
+        'step5': { stepId: 5 },
+        'stepresult': { stepId: 5 },
+        
+        // Round 5: Final
+        'final': { roundId: 5, stepId: 1 }
+    };
+    
+    return mappings[stepName] || { roundId: 0, stepId: 1 };
+}
+
+// Helper function to determine if we should increment roundId
+// Only increment on: intro→step1, step5→step1, step5→final
+function shouldIncrementRound(prevStepName, newStepName) {
+    // intro → step1: 0 → 1
+    if ((prevStepName === 'intro' || prevStepName === 'introduction') && 
+        (newStepName === 'step1intro' || newStepName === 'step1')) {
+        return true;
+    }
+    
+    // step5 → step1: N → N+1
+    if ((prevStepName === 'step5result' || prevStepName === 'step5' || prevStepName === 'stepresult') &&
+        (newStepName === 'step1intro' || newStepName === 'step1')) {
+        return true;
+    }
+    
+    // step5 → final: N → 5
+    if ((prevStepName === 'step5result' || prevStepName === 'step5' || prevStepName === 'stepresult') &&
+        newStepName === 'final') {
+        return true;
+    }
+    
+    return false;
+}
+
 // GET /api/state - Get current application state
 router.get('/', async (req, res) => {
     try {
@@ -17,8 +69,9 @@ router.get('/', async (req, res) => {
         
         console.log("📖 GET /api/state - currentRound:", currentRound ? {
             id: currentRound.id,
+            round_id: currentRound.round_id,
+            step_id: currentRound.step_id,
             step_name: currentRound.step_name,
-            round_number: currentRound.round_number,
             status: currentRound.status
         } : null);
         
@@ -30,39 +83,68 @@ router.get('/', async (req, res) => {
             });
         }
         
-        // Get all rounds for the same lab to build complete state
-        const allRounds = await database.all(`
-            SELECT * FROM rounds 
-            WHERE lab_id = ? 
-            ORDER BY step_order ASC
-        `, [currentRound.lab_id]);
+        // ✅ CENTRAL DB ROUND ID MANAGEMENT
+        // Calculate all dbRoundId values that stages might need
+        const roundId = currentRound.round_id;
+        const stepId = currentRound.step_id;
+        const dbRoundId = currentRound.id;
         
-        // Calculate roundId for frontend (logical round number)
-        // Welcome and Intro: roundId = 0
-        // Step1-Step5: roundId = round_number (1, 2, or 3)
-        const stepName = currentRound.step_name || 'welcome';
-        const isWelcomeOrIntro = stepName === 'welcome' || stepName === 'introduction' || stepName === 'intro';
-        const roundId = isWelcomeOrIntro ? 0 : (currentRound.round_number ?? 0);
+        let step1DbRoundId = null;
+        let step3DbRoundId = null;
         
-        // Build state data from rounds
+        if (stepId === 1) {
+            // We're in Step1, use current dbRoundId
+            step1DbRoundId = dbRoundId;
+        } else if (roundId > 0) {
+            // We're past Step1, look up the Step1 dbRoundId for this logical round
+            const step1Round = await database.get(`
+                SELECT id FROM rounds
+                WHERE round_id = ? AND step_id = 1
+                ORDER BY created_at DESC
+                LIMIT 1
+            `, [roundId]);
+            step1DbRoundId = step1Round ? step1Round.id : null;
+        }
+        
+        // Look up Step3 dbRoundId if we're at or past Step3
+        if (stepId >= 3 && roundId > 0) {
+            const step3Round = await database.get(`
+                SELECT id FROM rounds
+                WHERE round_id = ? AND step_id = 3
+                ORDER BY created_at DESC
+                LIMIT 1
+            `, [roundId]);
+            step3DbRoundId = step3Round ? step3Round.id : null;
+        }
+        
+        // Build state data from current round
         const stateData = {
             labId: currentRound.lab_id,
-            roundId: roundId, // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
-            dbRoundId: currentRound.id, // Database primary key for querying data
-            currentStep: stepName,
-            currentRoundNumber: currentRound.round_number,
-            roundIndex: currentRound.round_number ?? 0,
+            roundId, // Logical round ID (0, 1, 2, 3, 4, 5)
+            stepId, // Step ID within round (1-5)
+            
+            // ✅ Centrally managed database IDs
+            dbRoundId, // Current step's database ID
+            step1DbRoundId, // Step1's database ID for this round (for participants, news, event cards)
+            step3DbRoundId, // Step3's database ID for this round (for suggestions) - null if not reached yet
+            
+            currentStep: currentRound.step_name,
             status: currentRound.status,
             startedAt: currentRound.started_at,
             pausedAt: currentRound.paused_at,
             continuedAt: currentRound.continued_at,
             finishedAt: currentRound.finished_at,
             durationMinutes: currentRound.duration_minutes,
-            actualDurationSeconds: currentRound.actual_duration_seconds,
-            allRounds: allRounds
+            actualDurationSeconds: currentRound.actual_duration_seconds
         };
         
-        console.log("📤 GET /api/state - returning roundId:", stateData.roundId, "roundIndex:", stateData.roundIndex);
+        console.log("📤 GET /api/state - Centralized dbRoundId management:", {
+            roundId: stateData.roundId,
+            stepId: stateData.stepId,
+            dbRoundId: stateData.dbRoundId,
+            step1DbRoundId: stateData.step1DbRoundId,
+            step3DbRoundId: stateData.step3DbRoundId
+        });
         
         res.json({ 
             success: true, 
@@ -96,26 +178,35 @@ router.post('/', async (req, res) => {
         
         const labId = labResult.id;
         
-            // Create initial round/step
-            const roundResult = await database.run(`
-                INSERT INTO rounds (
-                    lab_id, step_name, step_order, round_number, 
-                    status, started_at, duration_minutes
-                ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
-            `, [
-                labId, 
-                stateData.currentStep || 'welcome',
-                stateData.stepOrder ?? 0,
-                stateData.roundIndex ?? 0,
-                'active',
-                stateData.durationMinutes || 30
-            ]);
+        // Map step_name to (round_id, step_id)
+        const stepMapping = getStepMapping(stateData.currentStep || 'welcome');
+        const roundId = stepMapping.roundId !== undefined ? stepMapping.roundId : 0;
+        const stepId = stepMapping.stepId || 1;
+        
+        // Create initial round/step
+        const roundResult = await database.run(`
+            INSERT INTO rounds (
+                lab_id, round_id, step_id, step_name, 
+                status, started_at, duration_minutes
+            ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+        `, [
+            labId, 
+            roundId,
+            stepId,
+            stateData.currentStep || 'welcome',
+            'active',
+            stateData.durationMinutes || 30
+        ]);
+        
+        console.log("🆕 POST - Created new lab session - roundId:", roundId, "stepId:", stepId);
         
         res.json({ 
             success: true, 
             data: { 
+                id: roundResult.id,
                 labId: labId,
-                roundId: roundResult.id,
+                roundId: roundId,
+                stepId: stepId,
                 message: 'New lab session created successfully' 
             } 
         });
@@ -159,26 +250,35 @@ router.put('/', async (req, res) => {
             
             const labId = labResult.id;
             
+            // Map step_name to (round_id, step_id)
+            const stepMapping = getStepMapping(stateData.currentStep || 'welcome');
+            const roundId = stepMapping.roundId !== undefined ? stepMapping.roundId : 0;
+            const stepId = stepMapping.stepId || 1;
+            
             // Create initial round
             const roundResult = await database.run(`
                 INSERT INTO rounds (
-                    lab_id, step_name, step_order, round_number, 
+                    lab_id, round_id, step_id, step_name, 
                     status, started_at, duration_minutes
                 ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
             `, [
                 labId, 
+                roundId,
+                stepId,
                 stateData.currentStep || 'welcome',
-                stateData.stepOrder ?? 0,
-                stateData.roundIndex ?? 0,
                 stateData.status || 'active',
                 stateData.durationMinutes || 30
             ]);
+            
+            console.log("🆕 Created initial round - roundId:", roundId, "stepId:", stepId, "step:", stateData.currentStep);
             
             return res.json({ 
                 success: true, 
                 data: { 
                     id: roundResult.id, 
                     labId: labId,
+                    roundId: roundId,
+                    stepId: stepId,
                     message: 'New lab session created' 
                 } 
             });
@@ -187,12 +287,13 @@ router.put('/', async (req, res) => {
         // Check if this is a new step (different from current step)
         const isNewStep = stateData.currentStep && stateData.currentStep !== currentRound.step_name;
         
-        console.log("🔍 PUT /api/state - isNewStep:", isNewStep, "incoming step:", stateData.currentStep, "current step:", currentRound.step_name);
-        console.log("🔍 PUT /api/state - incoming roundIndex:", stateData.roundIndex, "current roundIndex:", currentRound.round_number);
+        console.log("🔍 PUT /api/state - isNewStep:", isNewStep);
+        console.log("🔍 PUT /api/state - incoming step:", stateData.currentStep, "current step:", currentRound.step_name);
+        console.log("🔍 PUT /api/state - current roundId:", currentRound.round_id, "stepId:", currentRound.step_id);
         
         if (isNewStep) {
-            // Create a new round for the new step
-            console.log("✨ New step detected, creating new round");
+            // Create a new round entry for the new step
+            console.log("✨ New step detected, creating new round entry");
             
             // Mark current round as finished
             await database.run(`
@@ -203,31 +304,75 @@ router.put('/', async (req, res) => {
             
             console.log("🏁 Finished old round id:", currentRound.id);
             
+            // Determine new roundId and stepId
+            const stepMapping = getStepMapping(stateData.currentStep);
+            let newRoundId = currentRound.round_id;
+            let newStepId = stepMapping.stepId || 1;
+            
+            // Check if we should increment roundId
+            if (shouldIncrementRound(currentRound.step_name, stateData.currentStep)) {
+                if (stateData.currentStep === 'final') {
+                    newRoundId = 5; // Final is always round 5
+                } else {
+                    newRoundId = currentRound.round_id + 1;
+                }
+                console.log("🔼 Incrementing roundId:", currentRound.round_id, "→", newRoundId);
+            }
+            
+            // For steps with fixed roundId (welcome, intro, final), use that
+            if (stepMapping.roundId !== undefined) {
+                newRoundId = stepMapping.roundId;
+            }
+            
             // Create new round for the new step
             const newRoundResult = await database.run(`
                 INSERT INTO rounds (
-                    lab_id, step_name, step_order, round_number, 
+                    lab_id, round_id, step_id, step_name, 
                     status, started_at, duration_minutes, actual_duration_seconds
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 currentRound.lab_id,
+                newRoundId,
+                newStepId,
                 stateData.currentStep,
-                stateData.stepOrder ?? (currentRound.step_order + 1),
-                stateData.roundIndex ?? currentRound.round_number,
                 stateData.status || 'active',
                 stateData.startedAt || new Date().toISOString(),
                 stateData.durationMinutes || currentRound.duration_minutes,
                 stateData.actualDurationSeconds || currentRound.actual_duration_seconds
             ]);
             
-            console.log("🆕 Created new round id:", newRoundResult.id, "with roundIndex:", stateData.roundIndex ?? currentRound.round_number);
+            console.log("🆕 Created new round entry - dbId:", newRoundResult.id, "roundId:", newRoundId, "stepId:", newStepId);
+            
+            // ✅ Calculate centralized dbRoundId values for new round
+            let step1DbRoundId = null;
+            let step3DbRoundId = null;
+            
+            if (newStepId === 1) {
+                step1DbRoundId = newRoundResult.id;
+            } else if (newRoundId > 0) {
+                const step1Round = await database.get(`
+                    SELECT id FROM rounds WHERE round_id = ? AND step_id = 1 ORDER BY created_at DESC LIMIT 1
+                `, [newRoundId]);
+                step1DbRoundId = step1Round ? step1Round.id : null;
+            }
+            
+            if (newStepId >= 3 && newRoundId > 0) {
+                const step3Round = await database.get(`
+                    SELECT id FROM rounds WHERE round_id = ? AND step_id = 3 ORDER BY created_at DESC LIMIT 1
+                `, [newRoundId]);
+                step3DbRoundId = step3Round ? step3Round.id : null;
+            }
             
             return res.json({ 
                 success: true, 
                 data: { 
                     id: newRoundResult.id, 
                     labId: currentRound.lab_id,
-                    message: 'New round created for step' 
+                    roundId: newRoundId,
+                    stepId: newStepId,
+                    step1DbRoundId,
+                    step3DbRoundId,
+                    message: 'New round entry created for step' 
                 } 
             });
         } else {
@@ -256,9 +401,36 @@ router.put('/', async (req, res) => {
             ]);
         }
         
+        // ✅ Calculate centralized dbRoundId values after update
+        let step1DbRoundId = null;
+        let step3DbRoundId = null;
+        
+        if (currentRound.step_id === 1) {
+            step1DbRoundId = currentRound.id;
+        } else if (currentRound.round_id > 0) {
+            const step1Round = await database.get(`
+                SELECT id FROM rounds WHERE round_id = ? AND step_id = 1 ORDER BY created_at DESC LIMIT 1
+            `, [currentRound.round_id]);
+            step1DbRoundId = step1Round ? step1Round.id : null;
+        }
+        
+        if (currentRound.step_id >= 3 && currentRound.round_id > 0) {
+            const step3Round = await database.get(`
+                SELECT id FROM rounds WHERE round_id = ? AND step_id = 3 ORDER BY created_at DESC LIMIT 1
+            `, [currentRound.round_id]);
+            step3DbRoundId = step3Round ? step3Round.id : null;
+        }
+        
+        // ✅ ALWAYS return current state values (single source of truth)
         res.json({ 
             success: true, 
             data: { 
+                id: currentRound.id,
+                labId: currentRound.lab_id,
+                roundId: currentRound.round_id,
+                stepId: currentRound.step_id,
+                step1DbRoundId,
+                step3DbRoundId,
                 message: 'State updated successfully' 
             } 
         });

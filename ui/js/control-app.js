@@ -15,10 +15,15 @@ class ControlPanelApp {
     constructor() {
         this.timer = null;
         this.currentStage = null;
-        this.roundIndex = 0;
-        this.currentRoundId = 0; // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
-        this.dbRoundId = null; // Database primary key for current round (used for API queries)
+        
+        // ✅ Centrally managed state from backend
+        this.roundId = 0; // Logical round (0=welcome/intro, 1-4=game rounds, 5=final)
+        this.stepId = 1; // Step within round (1-5)
+        this.dbRoundId = null; // Current step's database primary key
+        this.step1DbRoundId = null; // Step1's database ID (for participants, news, event cards)
+        this.step3DbRoundId = null; // Step3's database ID (for suggestions)
         this.labId = null;
+        
         this.lastPersistedState = null;
         this.isInitialized = false;
         this.isRestoring = false;
@@ -244,7 +249,7 @@ class ControlPanelApp {
                 if (stage.shouldAutoStart && stage.shouldAutoStart()) {
                     console.log("Auto-starting timer and saving state...");
                     this.timer.startTimer(durationSec, stage.getTitle());
-                    await this.persistState(true);
+                    await this.persistState(true);  // This now updates roundId/stepId/dbRoundId directly from server response
                     savedDuringAutoStart = true;
                     console.log("State save completed");
                 }
@@ -272,7 +277,7 @@ class ControlPanelApp {
             }
         }
         
-        // Persist state on stage change
+        // Persist state on stage change (this updates roundId/stepId/dbRoundId from server response)
         if (!savedDuringAutoStart) {
             await this.persistState();
         }
@@ -296,14 +301,14 @@ class ControlPanelApp {
     }
     
     async onStageComplete(stage) {
-        console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundIndex:", this.roundIndex);
+        console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundId:", this.roundId, "stepId:", this.stepId);
+        
+        // Controller DOES NOT calculate roundId/stepId
+        // It only sets the next stage, and backend (state.js) calculates roundId/stepId
         
         if (stage instanceof IntroductionStage) {
-            // Start first round (roundIndex = 1)
-            this.roundIndex = 1;
-            this.currentRoundId = this.roundIndex;
-            console.log("🔄 Starting first round, roundIndex:", this.roundIndex, ", currentRoundId:", this.currentRoundId);
-            await this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
+            console.log("🔄 Starting first round - moving to Step1");
+            await this.gotoStage(new Step1Intro());
             return;
         }
         
@@ -314,18 +319,15 @@ class ControlPanelApp {
         }
         
         if (stage instanceof Step4Voting) {
-            console.log("📊 Moving to result stage for round:", this.roundIndex);
-            await this.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
+            console.log("📊 Moving to result stage for round:", this.roundId);
+            await this.gotoStage(new Step5Result());
             return;
         }
         
         if (stage instanceof Step5Result) {
-            if (this.roundIndex < 3) {
-                console.log("🔄 Current roundIndex:", this.roundIndex, "-> incrementing to:", this.roundIndex + 1);
-                this.roundIndex++;
-                this.currentRoundId = this.roundIndex;
-                console.log("✅ New roundIndex:", this.roundIndex, "currentRoundId:", this.currentRoundId);
-                await this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
+            if (this.roundId < 4) {
+                console.log("🔄 Moving to next round - backend will increment roundId");
+                await this.gotoStage(new Step1Intro());
             } else {
                 console.log("🏁 Moving to final result");
                 await this.gotoStage(new FinalResultStage());
@@ -335,7 +337,7 @@ class ControlPanelApp {
         
         if (stage instanceof Step2Internal) {
             console.log("🔄 Moving from Step2 to Step3");
-            await this.gotoStage(new Step3InterGroups({ roundIndex: this.roundIndex }));
+            await this.gotoStage(new Step3InterGroups());
             return;
         }
     }
@@ -357,9 +359,7 @@ class ControlPanelApp {
                     showNews: this.currentStage.shouldShowNews(),
                     autoStart: this.currentStage.shouldAutoStart(),
                     showTimerButton: this.currentStage.shouldShowTimerButton(),
-                    roundIndex: this.currentStage.roundIndex,
                 } : null,
-                roundIndex: this.roundIndex,
                 timerEndEpochMs: this.timer.endEpochMs,
                 isTimerRunning: this.timer.isRunning,
                 isTimerPaused: this.timer.isPaused,
@@ -381,13 +381,34 @@ class ControlPanelApp {
                 console.warn("Failed to persist state:", result.error);
             } else {
                 console.log("State persisted to database");
-                // Update dbRoundId if server returned a new database round ID
-                if (result.data && result.data.id) {
-                    this.dbRoundId = result.data.id;
-                    console.log("✅ Updated dbRoundId to:", this.dbRoundId);
+                // ✅ CRITICAL: Update ALL state values from server response (single source of truth)
+                if (result.data) {
+                    if (result.data.id) {
+                        this.dbRoundId = result.data.id;
+                    }
+                    if (result.data.roundId !== undefined) {
+                        this.roundId = result.data.roundId;
+                    }
+                    if (result.data.stepId !== undefined) {
+                        this.stepId = result.data.stepId;
+                    }
+                    if (result.data.step1DbRoundId !== undefined) {
+                        this.step1DbRoundId = result.data.step1DbRoundId;
+                    }
+                    if (result.data.step3DbRoundId !== undefined) {
+                        this.step3DbRoundId = result.data.step3DbRoundId;
+                    }
+                    if (result.data.labId !== undefined) {
+                        this.labId = result.data.labId;
+                    }
+                    console.log("✅ State saved & synced from server:", {
+                        roundId: this.roundId,
+                        stepId: this.stepId,
+                        dbRoundId: this.dbRoundId,
+                        step1DbRoundId: this.step1DbRoundId,
+                        step3DbRoundId: this.step3DbRoundId
+                    });
                 }
-                // currentRoundId remains unchanged (logical round number: 0, 1, 2, 3)
-                console.log("✅ State saved. currentRoundId:", this.currentRoundId, "dbRoundId:", this.dbRoundId);
             }
         } catch (e) {
             console.warn("Persist failed", e);
@@ -396,7 +417,7 @@ class ControlPanelApp {
     
     async restoreState(apiResult = null) {
         try {
-            console.log("=== restoreState called ===");
+            console.log("=== restoreState called (full restore) ===");
             this.isRestoring = true;
             
             const result = apiResult || await getApplicationState();
@@ -408,7 +429,8 @@ class ControlPanelApp {
                 const roundsData = result.data;
                 console.log("🔍 [DEBUG] Raw database data:", {
                     currentStep: roundsData.currentStep,
-                    roundIndex: roundsData.roundIndex,
+                    roundId: roundsData.roundId,
+                    stepId: roundsData.stepId,
                     status: roundsData.status,
                     durationMinutes: roundsData.durationMinutes
                 });
@@ -435,10 +457,8 @@ class ControlPanelApp {
                 state = {
                     stageClass: this.getStageClassFromStepName(roundsData.currentStep),
                     stageOptions: {
-                        durationMinutes: roundsData.durationMinutes,
-                        roundIndex: roundsData.roundIndex
+                        durationMinutes: roundsData.durationMinutes
                     },
-                    roundIndex: roundsData.roundIndex,
                     timerEndEpochMs: (isRunning && roundsData.startedAt) ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
                     isTimerRunning: isRunning,
                     isTimerPaused: isPaused,
@@ -452,24 +472,23 @@ class ControlPanelApp {
             
             if (!state) return false;
             
-            // Get authoritative values from server
-            this.roundIndex = state.roundIndex ?? 0;
-            this.dbRoundId = result.data?.dbRoundId || null; // Database primary key for queries
+            // ✅ Get authoritative values from server (single source of truth)
+            this.roundId = result.data?.roundId ?? 0; // Logical round (0, 1, 2, 3, 4, 5)
+            this.stepId = result.data?.stepId ?? 1; // Step within round (1-5)
+            this.dbRoundId = result.data?.dbRoundId || null; // Current step's database primary key
+            this.step1DbRoundId = result.data?.step1DbRoundId || null; // Step1's database ID
+            this.step3DbRoundId = result.data?.step3DbRoundId || null; // Step3's database ID
             this.labId = result.data?.labId || null;
-            
-            // Set currentRoundId based on stage and roundIndex
-            // Welcome and Intro: currentRoundId = 0
-            // Step1-Step5: currentRoundId = roundIndex (1, 2, or 3)
-            const isWelcomeOrIntro = state.stageClass === 'WelcomeStage' || state.stageClass === 'IntroductionStage';
-            this.currentRoundId = isWelcomeOrIntro ? 0 : this.roundIndex;
             
             console.log("🔍 [CONTROLLER] State restored from SERVER:", {
                 stageClass: state.stageClass,
-                stageOptions: state.stageOptions,
-                roundIndex: this.roundIndex,
-                currentRoundId: this.currentRoundId,
+                roundId: this.roundId,
+                stepId: this.stepId,
                 dbRoundId: this.dbRoundId,
-                labId: this.labId
+                step1DbRoundId: this.step1DbRoundId,
+                step3DbRoundId: this.step3DbRoundId,
+                labId: this.labId,
+                stageOptions: state.stageOptions
             });
             
             let stage = null;
@@ -481,21 +500,20 @@ class ControlPanelApp {
                     stage = new IntroductionStage(state.stageOptions || {});
                     break;
                 case "Step1Intro":
-                    console.log("🎯 Creating Step1Intro with options:", state.stageOptions);
-                    stage = new Step1Intro(state.stageOptions || {});
-                    console.log("🎯 Created Step1Intro, roundIndex:", stage.roundIndex);
+                    console.log("🎯 Creating Step1Intro");
+                    stage = new Step1Intro();
                     break;
                 case "Step2Internal":
-                    stage = new Step2Internal(state.stageOptions || {});
+                    stage = new Step2Internal();
                     break;
                 case "Step3InterGroups":
-                    stage = new Step3InterGroups(state.stageOptions || {});
+                    stage = new Step3InterGroups();
                     break;
                 case "Step4Voting":
-                    stage = new Step4Voting(state.stageOptions || {});
+                    stage = new Step4Voting();
                     break;
                 case "Step5Result":
-                    stage = new Step5Result(state.stageOptions || {});
+                    stage = new Step5Result();
                     break;
                 case "FinalResultStage":
                     stage = new FinalResultStage(state.stageOptions || {});

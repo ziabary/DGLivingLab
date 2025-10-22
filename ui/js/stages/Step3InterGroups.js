@@ -4,13 +4,12 @@ import { setSuggestions, getReporters, saveEventAction, getPreviousApprovedPropo
 import playSiren from '../siren.js';
 
 export default class Step3InterGroups extends AbstractStage {
-  constructor({ roundIndex = 0 } = {}) {
+  constructor() {
     super({
       durationMinutes: 20,
       title: "مذاکرات بین گروهی",
       showNews: true,
       autoStart: true,
-      roundIndex,
     });
     this.liveState = null; // For viewer mode
     this.terrorMode = false; // Track if 666 occurred
@@ -408,7 +407,7 @@ export default class Step3InterGroups extends AbstractStage {
               playSiren();
               
               // Save terror mode in event action
-              const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+              const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
               try {
                 const eventAction = {
                   event_type: 'terror',
@@ -490,7 +489,7 @@ export default class Step3InterGroups extends AbstractStage {
           if (suggestionSection.classList.contains('hidden')) {
             // Terror mode: skip voting, go directly to Step4
             const Step4Voting = (await import('./Step4Voting.js')).default;
-            this.app.gotoStage(new Step4Voting({ roundIndex: this.roundIndex }));
+            this.app.gotoStage(new Step4Voting());
           } else {
             // Validate suggestions: at least one, no duplicates
             const inputs = Array.from(document.querySelectorAll('[id^="suggestion-"]'));
@@ -523,11 +522,11 @@ export default class Step3InterGroups extends AbstractStage {
               seen.add(n);
             }
             
-            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+            const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
             const labId = this.app?.labId || 1;
             
             // Check if any suggestions have been used in previous rounds
-            if (this.roundIndex > 0) {
+            if (this.app?.roundId ?? 1 > 0) {
               console.log('🔍 [DEBUG] Checking for previously used proposals...');
               const previousProposalsResult = await getPreviousApprovedProposals(labId);
               if (previousProposalsResult.success && previousProposalsResult.data) {
@@ -586,7 +585,7 @@ export default class Step3InterGroups extends AbstractStage {
             
             // Navigate to Step4 (Voting)
             const Step4Voting = (await import('./Step4Voting.js')).default;
-            this.app.gotoStage(new Step4Voting({ roundIndex: this.roundIndex }));
+            this.app.gotoStage(new Step4Voting());
           }
         }
       });
@@ -596,21 +595,22 @@ export default class Step3InterGroups extends AbstractStage {
   async loadReportersAndInitNews() {
     try {
       console.log('🔍 [DEBUG] ===== STEP3 REPORTERS LOADING =====');
-      console.log('🔍 [DEBUG] Step3 - roundIndex:', this.roundIndex);
-      console.log('🔍 [DEBUG] Step3 - app.currentRoundId:', this.app?.currentRoundId);
+      console.log('🔍 [DEBUG] Step3 - roundId:', this.app?.roundId ?? 1);
       console.log('🔍 [DEBUG] Step3 - app.dbRoundId:', this.app?.dbRoundId);
+      console.log('🔍 [DEBUG] Step3 - app.step1DbRoundId:', this.app?.step1DbRoundId);
       
-      // Use dbRoundId for loading news from API
-      const dbRoundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+      // ✅ Use centrally managed step1DbRoundId for news/participants
+      const step1DbRoundId = this.app?.step1DbRoundId;
+      const roundNumber = this.app?.roundId ?? 1;
       
-      // For fetching Step1 state (reporters), use roundIndex directly
-      // roundIndex (0,1,2) maps to the round number in Step1 state
-      const roundNumber = this.roundIndex !== null && this.roundIndex !== undefined ? 
-        this.roundIndex : 0;
-      
-      console.log('🔍 [DEBUG] Step3 - Using dbRoundId:', dbRoundId, '(for news API)');
+      console.log('🔍 [DEBUG] Step3 - Using step1DbRoundId:', step1DbRoundId, '(centrally managed for news)');
       console.log('🔍 [DEBUG] Step3 - Using roundNumber:', roundNumber, '(for Step1 state)');
       console.log('🔍 [DEBUG] ====================================');
+      
+      if (!step1DbRoundId) {
+        console.error('❌ [DEBUG] Step3 - step1DbRoundId not available from app');
+        return;
+      }
       
       // Load reporters from Step1 state (same as Step2 does)
       const step1State = await getStep1State(roundNumber);
@@ -620,9 +620,8 @@ export default class Step3InterGroups extends AbstractStage {
       }
       
       const reporters = step1State.data.reporters || [];
-      const step1RoundId = step1State.data.roundId; // Use this for loading news
       console.log('✅ [DEBUG] Step3 - Reporters loaded from Step1 state:', reporters);
-      console.log('✅ [DEBUG] Step3 - Step1 roundId (for news):', step1RoundId);
+      console.log('✅ [DEBUG] Step3 - Using centrally managed step1DbRoundId for news:', step1DbRoundId);
       
       if (reporters && reporters.length > 0) {
         console.log('✅ [DEBUG] Step3 - Reporters found:', reporters);
@@ -636,9 +635,9 @@ export default class Step3InterGroups extends AbstractStage {
             }
           });
           
-          // Load news from API using step1RoundId (where reporters were saved)
-          console.log('📰 [DEBUG] Step3 - Loading news from API with step1RoundId:', step1RoundId);
-          await this.app.newsModule.loadNewsFromAPI(step1RoundId);
+          // ✅ Load news from API using centrally managed step1DbRoundId
+          console.log('📰 [DEBUG] Step3 - Loading news from API with step1DbRoundId:', step1DbRoundId);
+          await this.app.newsModule.loadNewsFromAPI(step1DbRoundId);
         }
       } else {
         console.warn('⚠️ [DEBUG] Step3 - No reporters found in Step1 state');

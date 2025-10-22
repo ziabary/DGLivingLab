@@ -18,10 +18,15 @@ export class App {
         this.timer = null;
         this.newsModule = null;
         this.currentStage = null;
-        this.roundIndex = 0; // 0..2
-        this.currentRoundId = 0; // Logical round ID (0 for Welcome/Intro, 1-3 for game rounds)
-        this.dbRoundId = null; // Database primary key for current round (used for API queries in viewer)
+        
+        // ✅ Centrally managed state from backend
+        this.roundId = 0; // Logical round (0=welcome/intro, 1-4=game rounds, 5=final)
+        this.stepId = 1; // Step within round (1-5)
+        this.dbRoundId = null; // Current step's database primary key
+        this.step1DbRoundId = null; // Step1's database ID (for participants, news, event cards)
+        this.step3DbRoundId = null; // Step3's database ID (for suggestions)
         this.labId = null; // Lab ID from database
+        
         this.lastPersistedState = null; // Track last persisted state to avoid unnecessary saves
         this.isInitialized = false; // Flag to prevent multiple initialization
         this.isRestoring = false; // Flag to prevent persistence during restoration
@@ -42,29 +47,24 @@ export class App {
         // Initialize news module
         this.newsModule = new NewsModule();
         
-    // ALWAYS check database first, ignore URL hash completely
-    console.log("=== Initialization: Checking database for state ===");
-    const result = await getApplicationState();
-    console.log("Database result:", result);
+    // VIEWER MODE: Use comprehensive endpoint (/api/viewer-state) ONLY
+    console.log("📺 [VIEWER] Checking server state (comprehensive endpoint)...");
     
-    if (result.success && result.data) {
-      // Database has state - restore it
-      console.log("Database has state, restoring...");
-      const restored = await this.restoreState(result);
-      if (restored) {
-        console.log("State restored successfully from database");
+    try {
+      const response = await fetch('/api/viewer-state');
+      const result = await response.json();
+      
+      if (result.success && result.data) {
+        // Server has state - restore it
+        console.log("📺 [VIEWER] Server has state, restoring...");
+        await this.syncComprehensiveState(result.data);
       } else {
-        console.log("Failed to restore state, starting fresh");
+        // Server is empty - start fresh from welcome
+        console.log("📺 [VIEWER] Server is empty, starting from welcome");
         this.gotoStage(new WelcomeStage({ autoStart: false, showNews: false }));
       }
-    } else {
-      // Database is empty - start fresh from welcome
-      console.log("Database is empty, starting fresh from welcome");
-      // Clear any URL hash since we're starting fresh
-      if (window.location.hash) {
-        console.log("Clearing URL hash:", window.location.hash);
-        window.history.replaceState(null, null, window.location.pathname);
-      }
+    } catch (error) {
+      console.error("📺 [VIEWER] Failed to get initial state:", error);
       this.gotoStage(new WelcomeStage({ autoStart: false, showNews: false }));
     }
     
@@ -138,24 +138,24 @@ export class App {
           break;
         case 'step1':
         case 'step1intro':
-          this.gotoStage(new Step1Intro({ roundIndex: 0 }));
+          this.gotoStage(new Step1Intro());
           break;
         case 'step2':
         case 'step2internal':
-          this.gotoStage(new Step2Internal({ roundIndex: 0 }));
+          this.gotoStage(new Step2Internal());
           break;
         case 'step3':
         case 'step3intergroups':
-          this.gotoStage(new Step3InterGroups({ roundIndex: 0 }));
+          this.gotoStage(new Step3InterGroups());
           break;
         case 'voting':
         case 'step4':
-          this.gotoStage(new Step4Voting({ roundIndex: 0 }));
+          this.gotoStage(new Step4Voting());
           break;
         case 'result':
         case 'step5':
         case 'stepresult':
-          this.gotoStage(new Step5Result({ roundIndex: 0 }));
+          this.gotoStage(new Step5Result());
           break;
         default:
           // If no hash or unknown hash, don't change current stage
@@ -292,59 +292,18 @@ export class App {
   // Flow control when a stage completes
   onStageComplete(stage) {
     // Viewer mode: Stage transitions controlled by server only
+    // VIEWER MODE: Never handle stage completion
+    // Viewer is read-only and waits for server updates
     if (this.isViewerMode) {
-      console.log("⏭️ onStageComplete called in viewer mode - ignoring, waiting for server update");
+      console.log("⏭️ [VIEWER] onStageComplete called - ignoring, waiting for server update");
       return;
     }
     
-    // Control panel mode: Determine next stage based on flow
-    // intro -> step1 -> step2 -> step3 -> voting -> stepResult -> repeat (3 rounds) -> final
-    console.log("⏭️ onStageComplete called for stage:", stage.constructor.name, "current roundIndex:", this.roundIndex);
-    
-    if (stage instanceof IntroductionStage) {
-      // Start first round (roundIndex = 1)
-      this.roundIndex = 1;
-      this.currentRoundId = this.roundIndex;
-      console.log("🔄 Starting first round, roundIndex:", this.roundIndex, ", currentRoundId:", this.currentRoundId);
-      this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
-      return;
-    }
-
-    if (stage instanceof Step3InterGroups) {
-      // Next: voting
-      console.log("🗳️ Moving to voting stage");
-      this.gotoStage(new Step4Voting());
-      return;
-    }
-
-    if (stage instanceof Step4Voting) {
-      // Next: step result for current round
-      console.log("📊 Moving to result stage for round:", this.roundIndex);
-      this.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
-      return;
-    }
-
-    if (stage instanceof Step5Result) {
-      // Move to next step round or final
-      if (this.roundIndex < 3) {
-        console.log("🔄 Current roundIndex:", this.roundIndex, "-> incrementing to:", this.roundIndex + 1);
-        this.roundIndex++;
-        this.currentRoundId = this.roundIndex;
-        console.log("✅ New roundIndex:", this.roundIndex, "currentRoundId:", this.currentRoundId);
-        this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
-      } else {
-        console.log("🏁 Moving to final result");
-        this.gotoStage(new FinalResultStage());
-      }
-      return;
-    }
-
-    // Auto step flow: step2 -> step3
-    if (stage instanceof Step2Internal) {
-      console.log("🔄 Moving from Step2 to Step3");
-      this.gotoStage(new Step3InterGroups({ roundIndex: this.roundIndex }));
-      return;
-    }
+    // This code should never run because app.js is ONLY for viewer mode
+    // control-app.js handles stage completion for controller
+    console.error("❌ [VIEWER] onStageComplete called but isViewerMode is false - this should not happen!");
+    console.error("❌ [VIEWER] app.js is for viewer mode only. Use control-app.js for controller mode.");
+    return;
   }
 
   // State polling for viewer mode - uses comprehensive /api/viewer-state endpoint
@@ -368,8 +327,9 @@ export class App {
         if (!result.data) {
           // Server has no active rounds - reset to WelcomeStage
           console.log("🔄 [VIEWER] No active rounds on server - resetting to WelcomeStage");
-          this.roundIndex = 0;
-          this.currentRoundId = null;
+          this.roundId = 0;
+          this.stepId = 1;
+          this.dbRoundId = null;
           if (this.currentStage && !(this.currentStage instanceof WelcomeStage)) {
             await this.gotoStage(new WelcomeStage({ autoStart: false }));
           }
@@ -397,8 +357,8 @@ export class App {
     try {
       console.log("📺 [VIEWER] Syncing comprehensive state:", {
         stageClass: viewerState.stageClass,
-        roundIndex: viewerState.roundIndex,
         roundId: viewerState.roundId,
+        stepId: viewerState.stepId,
         dbRoundId: viewerState.dbRoundId,
         story: viewerState.story ? `${viewerState.story.length} chars` : 'null',
         eventCard: viewerState.eventCard ? 'present' : 'null',
@@ -414,10 +374,12 @@ export class App {
         console.log("📺 [VIEWER] News items:", Object.keys(viewerState.news.items || {}).length, "reporters");
       }
       
-      // Update app-level state
-      this.roundIndex = viewerState.roundIndex ?? 0;
-      this.currentRoundId = viewerState.roundId; // Logical round ID
-      this.dbRoundId = viewerState.dbRoundId; // Database primary key for queries
+      // ✅ Update app-level state from centrally managed backend
+      this.roundId = viewerState.roundId ?? 0; // Logical round (0, 1, 2, 3, 4, 5)
+      this.stepId = viewerState.stepId ?? 1; // Step within round (1-5)
+      this.dbRoundId = viewerState.dbRoundId; // Current step's database primary key
+      this.step1DbRoundId = viewerState.step1DbRoundId; // Step1's database ID
+      this.step3DbRoundId = viewerState.step3DbRoundId; // Step3's database ID
       this.labId = viewerState.labId;
       
       // Check if stage changed
@@ -472,7 +434,7 @@ export class App {
   // Recreate stage from comprehensive viewer state
   async recreateStageFromViewerState(viewerState) {
     let stage = null;
-    const stageOptions = { roundIndex: viewerState.roundIndex };
+    const stageOptions = {  };
     
     switch (viewerState.stageClass) {
       case "WelcomeStage":
@@ -609,19 +571,14 @@ export class App {
   
   async syncStateFromServer(serverState) {
     try {
-      // Always update roundIndex and currentRoundId from server
-      if (serverState.roundIndex !== undefined) {
-        this.roundIndex = serverState.roundIndex ?? 0;
+      if (serverState.roundId !== undefined) {
+        this.roundId = serverState.roundId ?? 0;
       }
       if (serverState.roundId !== undefined) {
-        this.currentRoundId = serverState.roundId;
-        console.log("🔄 [VIEWER] Updated currentRoundId from server:", this.currentRoundId, "roundIndex:", this.roundIndex);
+        this.roundId = serverState.roundId;
+        console.log("🔄 [VIEWER] Updated roundId from server:", this.roundId, "stepId:", this.stepId);
       }
       
-      // Also update current stage's roundIndex if it exists
-      if (this.currentStage && this.currentStage.roundIndex !== undefined) {
-        this.currentStage.roundIndex = this.roundIndex;
-      }
       
       // Check if state has meaningfully changed
       const currentStateKey = this.currentStage ? this.currentStage.constructor.name : null;
@@ -818,10 +775,10 @@ export class App {
               showNews: this.currentStage.shouldShowNews(),
               autoStart: this.currentStage.shouldAutoStart(),
               showTimerButton: this.currentStage.shouldShowTimerButton(),
-              roundIndex: this.currentStage.roundIndex,
+              
             }
           : null,
-        roundIndex: this.roundIndex,
+        
         timerEndEpochMs: this.timer.endEpochMs,
         isTimerRunning: this.timer.isRunning,
         isTimerPaused: this.timer.isPaused,
@@ -862,9 +819,9 @@ export class App {
           showNews: stage.shouldShowNews(),
           autoStart: stage.shouldAutoStart(),
           showTimerButton: stage.shouldShowTimerButton(),
-          roundIndex: stage.roundIndex,
+          
         },
-        roundIndex: this.roundIndex,
+        
         timerEndEpochMs: null, // Will be set when timer starts
         isTimerRunning: false,
         isTimerPaused: false,
@@ -888,7 +845,15 @@ export class App {
       console.log("=== restoreState called ===");
       this.isRestoring = true; // Prevent persistence during restoration
       
-      // Use provided API result or get it fresh
+      // VIEWER MODE: Should NEVER call API directly
+      // Must be called with apiResult from viewer-state
+      if (this.isViewerMode && !apiResult) {
+        console.error("❌ [VIEWER] restoreState called without apiResult - this should not happen!");
+        console.error("❌ [VIEWER] Viewer must only use data from /api/viewer-state");
+        return false;
+      }
+      
+      // Use provided API result or get it fresh (controller only)
       const result = apiResult || await getApplicationState();
       console.log("API result for restoreState:", result);
       let state = null;
@@ -919,10 +884,8 @@ export class App {
         state = {
           stageClass: this.getStageClassFromStepName(roundsData.currentStep),
           stageOptions: {
-            durationMinutes: roundsData.durationMinutes,
-            roundIndex: roundsData.roundIndex
+            durationMinutes: roundsData.durationMinutes
           },
-          roundIndex: roundsData.roundIndex,
           timerEndEpochMs: (isRunning && roundsData.startedAt) ? new Date(roundsData.startedAt).getTime() + (roundsData.actualDurationSeconds * 1000) : null,
           isTimerRunning: isRunning,
           isTimerPaused: isPaused,
@@ -938,20 +901,18 @@ export class App {
       if (!state) return false;
       
       // VIEWER MODE: All values come from server - NO CALCULATIONS!
-      this.roundIndex = state.roundIndex ?? 0;
-      this.currentRoundId = result.data?.roundId; // MUST come from server
+      this.roundId = state.roundId ?? 0;
+      this.roundId = result.data?.roundId; // MUST come from server
       this.labId = result.data?.labId || null;
       
-      // CRITICAL: Viewer must have currentRoundId from server
-      if (!this.currentRoundId) {
-        console.error('❌ [VIEWER CRITICAL] Server did not provide currentRoundId!');
+      if (!this.roundId) {
         console.error('❌ [VIEWER] Cannot proceed without authoritative roundId from server.');
         return false;
       }
       
       console.log("🔍 [VIEWER] State restored from SERVER (authoritative):", {
-        roundIndex: this.roundIndex,
-        currentRoundId: this.currentRoundId,
+        
+        
         labId: this.labId
       });
 
@@ -1053,19 +1014,19 @@ export class App {
         this.gotoStage(new IntroductionStage());
         break;
       case "step1intro":
-        this.gotoStage(new Step1Intro({ roundIndex: this.roundIndex }));
+        this.gotoStage(new Step1Intro());
         break;
       case "step2internal":
-        this.gotoStage(new Step2Internal({ roundIndex: this.roundIndex }));
+        this.gotoStage(new Step2Internal());
         break;
       case "step3intergroups":
-        this.gotoStage(new Step3InterGroups({ roundIndex: this.roundIndex }));
+        this.gotoStage(new Step3InterGroups());
         break;
       case "voting":
-        this.gotoStage(new Step4Voting({ roundIndex: this.roundIndex }));
+        this.gotoStage(new Step4Voting());
         break;
       case "stepResult":
-        this.gotoStage(new Step5Result({ roundIndex: this.roundIndex }));
+        this.gotoStage(new Step5Result());
                 break;
       case "finalResult":
         this.gotoStage(new FinalResultStage());

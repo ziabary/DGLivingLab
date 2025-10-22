@@ -62,8 +62,6 @@ export async function saveApplicationState(stateData) {
     
     const roundsStateData = {
         currentStep: currentStep,
-        stepOrder: stateData.stageOptions?.roundIndex || 0,
-        roundIndex: isRoundStep ? (stateData.roundIndex ?? 0) : null, // Use ?? instead of || to handle 0 properly
         durationMinutes: (stateData.stageOptions?.durationMinutes || 1800) / 60, // Convert seconds to minutes
         status: stateData.isTimerRunning ? 'active' : (stateData.isTimerPaused ? 'paused' : 'pending'),
         startedAt: stateData.timerEndEpochMs ? new Date(stateData.timerEndEpochMs - (stateData.timeRemaining || 0) * 1000).toISOString() : null,
@@ -93,8 +91,6 @@ export async function updateApplicationState(stateData) {
     
     const roundsStateData = {
         currentStep: currentStep,
-        stepOrder: stateData.stageOptions?.roundIndex || 0,
-        roundIndex: isRoundStep ? (stateData.roundIndex ?? 0) : null, // Use ?? instead of || to handle 0 properly
         durationMinutes: (stateData.stageOptions?.durationMinutes || 1800) / 60, // Convert seconds to minutes
         status: stateData.isTimerRunning ? 'active' : (stateData.isTimerPaused ? 'paused' : 'pending'),
         startedAt: stateData.timerEndEpochMs ? new Date(stateData.timerEndEpochMs - (stateData.timeRemaining || 0) * 1000).toISOString() : null,

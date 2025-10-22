@@ -6,16 +6,12 @@ export default class AbstractStage {
         this.title = options.title ?? '';
         this.showNews = options.showNews ?? true;
         this.autoStart = options.autoStart ?? false;
-        this.roundIndex = options.roundIndex ?? null; // 0,1,2 or null
         this.showTimerButton = options.showTimerButton ?? true;
+        // Note: roundId and stepId come from app, not from constructor
     }
 
     setApp(app) {
         this.app = app;
-    }
-
-    setRound(index) {
-        this.roundIndex = index;
     }
 
     getDurationMinutes() {
@@ -27,11 +23,13 @@ export default class AbstractStage {
     }
 
     titleWithRound() {
-        if (this.roundIndex === null || this.roundIndex === undefined || this.roundIndex === 0) return this.title;
-        const labels = ['', 'دور اول', 'دور دوم', 'دور سوم'];
-        const label = labels[this.roundIndex] || '';
+        // Get roundId from app (logical round: 0, 1, 2, 3, 4, 5)
+        const roundId = this.app?.roundId ?? 0;
+        if (roundId === 0) return this.title;
+        const labels = ['', 'دور اول', 'دور دوم', 'دور سوم', 'دور چهارم'];
+        const label = labels[roundId] || `دور ${roundId}`;
         if (!label) return this.title;
-        return `${label} - ${this.title} `;
+        return `${label} - ${this.title}`;
     }
 
     shouldShowNews() {

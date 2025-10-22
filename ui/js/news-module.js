@@ -17,7 +17,7 @@ export class NewsModule {
         // multi-lane state
         this.lanes = [];
         this.laneStates = [];
-        this.currentRoundId = null;
+        this.dbRoundId = null;
         // Track rendered content to prevent unnecessary DOM rebuilds
         this._renderedContentHashes = {};
         
@@ -108,7 +108,7 @@ export class NewsModule {
     }
 
     showAddNewsModal(reporterName) {
-        if (!this.currentRoundId) {
+        if (!this.dbRoundId) {
             showToast('لطفاً ابتدا دور بازی را شروع کنید', { type: 'error' });
             return;
         }
@@ -134,16 +134,16 @@ export class NewsModule {
             return;
         }
         
-        if (!this.currentRoundId) {
+        if (!this.dbRoundId) {
             showToast('خطا: شناسه دور یافت نشد', { type: 'error' });
-            console.error('❌ [NEWS] currentRoundId is not set!');
+            console.error('❌ [NEWS] dbRoundId is not set!');
             return;
         }
         
-        console.log('📰 [NEWS] Saving news - roundId:', this.currentRoundId, 'reporter:', reporterName, 'content:', content);
+        console.log('📰 [NEWS] Saving news - roundId:', this.dbRoundId, 'reporter:', reporterName, 'content:', content);
         
         try {
-            const result = await addNews(this.currentRoundId, reporterName, content);
+            const result = await addNews(this.dbRoundId, reporterName, content);
             
             console.log('📰 [NEWS] Save result:', result);
             
@@ -154,7 +154,7 @@ export class NewsModule {
                 
                 // Reload news
                 console.log('📰 [NEWS] Reloading news after save...');
-                await this.loadNewsFromAPI(this.currentRoundId);
+                await this.loadNewsFromAPI(this.dbRoundId);
             } else {
                 showToast('خطا در ثبت خبر: ' + result.error, { type: 'error' });
             }
@@ -271,8 +271,8 @@ export class NewsModule {
                 input.value = '';
                 
                 // Reload from server to get fresh data
-                if (this.currentRoundId) {
-                    await this.loadNewsFromAPI(this.currentRoundId);
+                if (this.dbRoundId) {
+                    await this.loadNewsFromAPI(this.dbRoundId);
                 }
             } else {
                 showToast('خطا در بروزرسانی خبر: ' + result.error, { type: 'error' });
@@ -305,8 +305,8 @@ export class NewsModule {
                 modal.style.display = 'none';
                 
                 // Reload from server to get fresh data
-                if (this.currentRoundId) {
-                    await this.loadNewsFromAPI(this.currentRoundId);
+                if (this.dbRoundId) {
+                    await this.loadNewsFromAPI(this.dbRoundId);
                 }
             } else {
                 showToast('خطا در حذف خبر: ' + result.error, { type: 'error' });
@@ -354,8 +354,8 @@ export class NewsModule {
                 return;
             }
             
-            console.log('📰 [loadNewsFromAPI] Setting currentRoundId from', this.currentRoundId, 'to', roundId);
-            this.currentRoundId = roundId;
+            console.log('📰 [loadNewsFromAPI] Setting dbRoundId from', this.dbRoundId, 'to', roundId);
+            this.dbRoundId = roundId;
             
             // Only log on first load or in read-only (viewer) mode
             const isFirstLoad = !this._hasLoadedOnce;
@@ -768,9 +768,9 @@ export class NewsModule {
     // Refresh news from API
     async refreshNews(roundId) {
         if (roundId) {
-            this.currentRoundId = roundId;
+            this.dbRoundId = roundId;
         }
-        await this.loadNewsFromAPI(this.currentRoundId);
+        await this.loadNewsFromAPI(this.dbRoundId);
         this.startNewsCycle();
     }
 

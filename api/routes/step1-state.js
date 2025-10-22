@@ -3,35 +3,36 @@ const router = express.Router();
 const database = require('../utils/database');
 const Card = require('../models/Card'); // Card is already an instance
 
-// GET /api/step1-state/:roundNumber - Get Step1Intro live state by round number
-router.get('/:roundNumber', async (req, res) => {
+// GET /api/step1-state/:roundId - Get Step1Intro live state by logical roundId
+router.get('/:roundId', async (req, res) => {
     try {
-        const { roundNumber } = req.params;
+        const { roundId } = req.params;
         
-        console.log('🔍 [DEBUG] Fetching Step1 state for round_number:', roundNumber);
+        console.log('🔍 [DEBUG] Fetching Step1 state for roundId:', roundId);
         
-        if (roundNumber === undefined) {
+        if (roundId === undefined) {
             return res.status(400).json({
                 success: false,
-                error: 'Round number is required'
+                error: 'Round ID is required'
             });
         }
 
-        // Get the current Step1Intro round by round_number
+        // Get the Step1 round (stepId=1) for this roundId
         const currentRound = await database.get(`
             SELECT id FROM rounds
-            WHERE step_name = 'step1intro' AND round_number = ?
+            WHERE round_id = ? AND step_id = 1
             ORDER BY created_at DESC
             LIMIT 1
-        `, [roundNumber]);
+        `, [roundId]);
         
-        console.log('🔍 [DEBUG] Found round:', currentRound);
+        console.log('🔍 [DEBUG] Found Step1 round:', currentRound);
         
         if (!currentRound) {
-            // No step1intro round exists yet for this round number
+            // No Step1 round exists yet for this roundId
             return res.json({
                 success: true,
                 data: {
+                    roundId: parseInt(roundId),
                     eventCard: null,
                     reporters: [],
                     publics: []
@@ -39,7 +40,7 @@ router.get('/:roundNumber', async (req, res) => {
             });
         }
         
-        const roundId = currentRound.id;
+        const dbRoundId = currentRound.id;
 
         // Get selected event card
         const eventCard = await database.get(`
@@ -47,7 +48,7 @@ router.get('/:roundNumber', async (req, res) => {
             JOIN round_events re ON ec.id = re.event_card_id
             WHERE re.round_id = ?
             LIMIT 1
-        `, [roundId]);
+        `, [dbRoundId]);
         
         console.log('🔍 [DEBUG] Event card:', eventCard);
 
@@ -56,7 +57,7 @@ router.get('/:roundNumber', async (req, res) => {
             SELECT * FROM round_participants
             WHERE round_id = ?
             ORDER BY id ASC
-        `, [roundId]);
+        `, [dbRoundId]);
         
         console.log('🔍 [DEBUG] Participants:', participants);
         
@@ -70,14 +71,15 @@ router.get('/:roundNumber', async (req, res) => {
             WHERE round_id = ? AND stage = 'step2intro'
             ORDER BY created_at DESC
             LIMIT 1
-        `, [roundId]);
+        `, [dbRoundId]);
         
         console.log('🔍 [DEBUG] Story:', story ? 'Found (' + story.story_text.length + ' chars)' : 'Not found');
         
         res.json({
             success: true,
             data: {
-                roundId: roundId, // Database round ID where reporters/event card/story are stored
+                roundId: parseInt(roundId), // Logical round ID for frontend
+                dbRoundId: dbRoundId, // Database primary key for API queries (e.g., news)
                 eventCard: eventCard || null,
                 reporters: reporters,
                 publics: publics,

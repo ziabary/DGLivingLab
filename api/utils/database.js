@@ -210,13 +210,16 @@ class Database {
             )`,
 
             // Rounds table (supports multiple steps including pre/post round steps)
+            // NEW STRUCTURE: Uses (round_id, step_id) instead of confusing round_number
+            // round_id: Logical round number (0=welcome/intro, 1-4=game rounds, 5=final)
+            // step_id: Step within round (1=welcome/step1/final, 2=intro/step2, 3=step3, 4=step4, 5=step5)
             `CREATE TABLE IF NOT EXISTS rounds (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 lab_id INTEGER NOT NULL,
-                step_name TEXT NOT NULL, -- 'welcome', 'intro', 'step1', 'step2', 'step3', 'voting', 'result', 'final', etc.
-                step_order INTEGER NOT NULL, -- Order of steps in the lab workflow
-                round_number INTEGER, -- NULL for non-round steps, 1-3 for actual rounds
-                status TEXT NOT NULL DEFAULT 'pending', -- pending, active, paused, completed, cancelled
+                round_id INTEGER NOT NULL, -- Logical round: 0=welcome/intro, 1-4=game rounds, 5=final
+                step_id INTEGER NOT NULL, -- Step within round: 1-5 for steps, resets each round
+                step_name TEXT NOT NULL, -- 'welcome', 'intro', 'step1intro', 'step2internal', 'step3intergroups', 'step4voting', 'step5result', 'final'
+                status TEXT NOT NULL DEFAULT 'pending', -- pending, active, paused, finished, cancelled
                 started_at DATETIME, -- When step was started
                 paused_at DATETIME, -- When step was paused
                 continued_at DATETIME, -- When step was resumed after pause
@@ -226,7 +229,7 @@ class Database {
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (lab_id) REFERENCES labs(id) ON DELETE CASCADE,
-                UNIQUE(lab_id, step_name, step_order)
+                UNIQUE(lab_id, round_id, step_id)
             )`,
 
             // Assignments table (subgroup assignments per round)

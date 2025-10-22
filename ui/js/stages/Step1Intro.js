@@ -4,8 +4,8 @@ import playSiren from '../siren.js';
 import { getEventCards, generateStory, addParticipants, saveEventCard, saveStory, getPreviousStories, getPreviousApprovedProposals, getStep1State } from '../api.js';
 
 export default class Step1Intro extends AbstractStage {
-    constructor({ roundIndex = 0 } = {}) {
-        super({ durationMinutes: 10, title: `تعیین سناریو`, showNews: false, autoStart: true, roundIndex });
+    constructor() {
+        super({ durationMinutes: 10, title: `تعیین سناریو`, showNews: false, autoStart: true });
         this.events = [];
         this.selectedEventId = null;
         this.storyText = '';
@@ -29,7 +29,7 @@ export default class Step1Intro extends AbstractStage {
         }
         </style>
             <div class="content-section">
-                <div class="${this.roundIndex === 1 ? 'hidden' : ''}">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>
+                <div class="${(this.app?.roundId ?? 0) === 1 ? 'hidden' : ''}">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>
                 <div id="pre-story-content">
                 <div class="form-section">
                     <label class="form-label">نتیجه قرعه‌کشی کارت واقعه:</label>
@@ -218,7 +218,7 @@ export default class Step1Intro extends AbstractStage {
         }
         </style
         <div class="viewer-step1">
-            ${this.roundIndex >= 2 ? '<div class="role-rotation-text">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>' : ''}
+            ${(this.app?.roundId ?? 0) >= 2 ? '<div class="role-rotation-text">نقش‌های را جابه‌جا کنید. حاکمیت به خصوصی، خصوصی به پژوهشی و پژوهشی به حاکمیت</div>' : ''}
             
             <div class="three-columns">
                 ${eventCard ? `
@@ -303,7 +303,7 @@ export default class Step1Intro extends AbstractStage {
                 
                 // Auto-save selected card
                 if (this.selectedEventId) {
-                    const roundId = this.app?.dbRoundId || this.app?.currentRoundId || 1;
+                    const roundId = this.app?.dbRoundId || 1;
                     await saveEventCard(roundId, this.selectedEventId);
                     console.log('✅ Event card auto-saved:', this.selectedEventId);
                 }
@@ -450,14 +450,21 @@ export default class Step1Intro extends AbstractStage {
             
             console.log('Generating story with payload:', payload);
             
-            // Get current round ID from app state or calculate from roundIndex
-            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
+            // Get dbRoundId from app state (database primary key)
+            const dbRoundId = this.app?.dbRoundId;
+            const roundId = this.app?.roundId ?? 1; // Logical round
             const labId = this.app?.labId || 1;
+            
+            if (!dbRoundId) {
+                console.error('❌ [Step1] No dbRoundId available');
+                showToast('خطا در دریافت شناسه دور', { type: 'error' });
+                return;
+            }
             
             // Fetch previous stories if this is not the first round
             let previousStories = null;
-            if (this.roundIndex > 0) {
-                console.log('📚 [DEBUG] Fetching previous stories for round:', roundId);
+            if (roundId > 1) {
+                console.log('📚 [DEBUG] Fetching previous stories for dbRoundId:', dbRoundId);
                 const storiesResult = await getPreviousStories(roundId);
                 if (storiesResult.success && storiesResult.data && storiesResult.data.length > 0) {
                     previousStories = storiesResult.data.map(s => 
@@ -471,7 +478,7 @@ export default class Step1Intro extends AbstractStage {
             
             // Fetch previous approved proposals if this is not the first round
             let prevApprovedProposals = null;
-            if (this.roundIndex > 0) {
+            if (roundId > 1) {
                 console.log('📋 [DEBUG] Fetching previous approved proposals for lab:', labId);
                 const proposalsResult = await getPreviousApprovedProposals(labId);
                 if (proposalsResult.success && proposalsResult.data && proposalsResult.data.length > 0) {
@@ -502,7 +509,7 @@ export default class Step1Intro extends AbstractStage {
             
             // Prepare the data to send
             const storyRequest = {
-                roundNumber: this.roundIndex, // roundIndex is already 1-based (1, 2, 3)
+                roundNumber: roundId, // roundId is logical round (1, 2, 3)
                 stage: 'step2intro',
                 eventCardId: payload.eventId,
                 impactCardId: null, // Not available in step2intro
@@ -511,7 +518,7 @@ export default class Step1Intro extends AbstractStage {
                 previousStories: previousStories,
                 reporters: payload.reporters.filter(Boolean),
                 publics: payload.publics.filter(Boolean),
-                roundId: roundId
+                roundId: dbRoundId // Database primary key for saving to database
             };
             
             console.log('🚀 [DEBUG] Sending story generation request with:');
@@ -543,7 +550,7 @@ export default class Step1Intro extends AbstractStage {
                 
                 // Save chunk to database immediately for viewer streaming
                 try {
-                    await saveStory(roundId, 'step2intro', chunk);
+                    await saveStory(dbRoundId, 'step2intro', chunk);
                     console.log('💾 [DEBUG] Chunk saved to database for streaming');
                 } catch (error) {
                     console.error('❌ [DEBUG] Failed to save chunk:', error);
@@ -556,7 +563,7 @@ export default class Step1Intro extends AbstractStage {
                 
                 // Save story to database
                 console.log('💾 [DEBUG] Saving story to database...');
-                const saveStoryResult = await saveStory(roundId, 'step2intro', result.data);
+                const saveStoryResult = await saveStory(dbRoundId, 'step2intro', result.data);
                 if (saveStoryResult.success) {
                     console.log('✅ [DEBUG] Story saved successfully');
                 } else {
@@ -565,7 +572,7 @@ export default class Step1Intro extends AbstractStage {
                 
                 // Save event card to database
                 console.log('🔍 [DEBUG] Saving event card to database...');
-                const eventCardResult = await saveEventCard(roundId, payload.eventId);
+                const eventCardResult = await saveEventCard(dbRoundId, payload.eventId);
                 if (eventCardResult.success) {
                     console.log('✅ [DEBUG] Event card saved successfully');
                 } else {
@@ -575,7 +582,7 @@ export default class Step1Intro extends AbstractStage {
                 // Save participants to database
                 console.log('🔍 [DEBUG] Saving participants to database...');
                 const participantsResult = await addParticipants(
-                    roundId, 
+                    dbRoundId, 
                     payload.reporters.filter(Boolean), 
                     payload.publics.filter(Boolean)
                 );
@@ -597,7 +604,7 @@ export default class Step1Intro extends AbstractStage {
                         }
                     });
                     // Load news from API for current round
-                    this.app.newsModule.loadNewsFromAPI(roundId);
+                    this.app.newsModule.loadNewsFromAPI(dbRoundId);
                 }
             } else {
                 console.error('Story generation failed:', result.error);
@@ -619,7 +626,7 @@ export default class Step1Intro extends AbstractStage {
                 goBtn.addEventListener('click', async () => {
                     if (this.app && typeof this.app.gotoStage === 'function') {
                         const Step2Internal = (await import('./Step2Internal.js')).default;
-                        this.app.gotoStage(new Step2Internal({ roundIndex: this.roundIndex }));
+                        this.app.gotoStage(new Step2Internal());
                     }
                 });
             }
@@ -654,14 +661,20 @@ export default class Step1Intro extends AbstractStage {
         try {
             console.log('🚀 [DEBUG] skipToNextStage called');
             
-            // Get round ID
-            const roundId = this.app?.dbRoundId || this.app?.currentRoundId || (this.roundIndex + 1);
-            console.log('🔍 [DEBUG] Using roundId:', roundId);
+            // Get dbRoundId from app state
+            const dbRoundId = this.app?.dbRoundId;
+            const roundId = this.app?.roundId ?? 1;
+            if (!dbRoundId) {
+                console.error('❌ [Step1] No dbRoundId available');
+                showToast('خطا در دریافت شناسه دور', { type: 'error' });
+                return;
+            }
+            console.log('🔍 [DEBUG] Using dbRoundId:', dbRoundId, 'roundId:', roundId);
             
             // Save event card if selected
             if (this.selectedEventId) {
                 console.log('🔍 [DEBUG] Saving event card:', this.selectedEventId);
-                const eventCardResult = await saveEventCard(roundId, this.selectedEventId);
+                const eventCardResult = await saveEventCard(dbRoundId, this.selectedEventId);
                 if (eventCardResult.success) {
                     console.log('✅ [DEBUG] Event card saved successfully');
                 } else {
@@ -689,7 +702,7 @@ export default class Step1Intro extends AbstractStage {
             if (reporters.length > 0 || publics.length > 0) {
                 console.log('🔍 [DEBUG] Saving participants before skipping...');
                 const participantsResult = await addParticipants(
-                    roundId, 
+                    dbRoundId, 
                     reporters, 
                     publics
                 );
@@ -705,7 +718,7 @@ export default class Step1Intro extends AbstractStage {
                                 this.app.newsModule.newsItems[name] = ['هنوز خبری گزارش نکرده است'];
                             }
                         });
-                        this.app.newsModule.loadNewsFromAPI(roundId);
+                        this.app.newsModule.loadNewsFromAPI(dbRoundId);
                     }
                 } else {
                     console.warn('⚠️ [DEBUG] Failed to save participants:', participantsResult.error);
@@ -716,7 +729,7 @@ export default class Step1Intro extends AbstractStage {
             if (this.app && typeof this.app.gotoStage === 'function') {
                 const Step2Internal = (await import('./Step2Internal.js')).default;
                 showToast('رفتن به مرحله مذاکرات درون گروهی...', { type: 'success' });
-                this.app.gotoStage(new Step2Internal({ roundIndex: this.roundIndex }));
+                this.app.gotoStage(new Step2Internal());
             }
         } catch (error) {
             console.error('❌ [DEBUG] Error skipping to next stage:', error);
@@ -747,17 +760,24 @@ export default class Step1Intro extends AbstractStage {
             
             // Only save if at least one field is not empty
             if (reporters.some(r => r) || publics.some(p => p)) {
-                const roundId = this.app?.dbRoundId || this.app?.currentRoundId || 1;
-                console.log('💾 [DEBUG] Auto-saving participants to roundId:', roundId, 'reporters:', reporters, 'publics:', publics);
-                const result = await addParticipants(roundId, reporters, publics);
+                // Use dbRoundId (database primary key) for saving
+                // dbRoundId comes from server and is the correct database ID for queries
+                const dbRoundId = this.app?.dbRoundId;
+                if (!dbRoundId) {
+                    console.warn('⚠️ [Step1] No dbRoundId available, skipping auto-save');
+                    return;
+                }
+                console.log('💾 [Step1] Auto-saving participants to dbRoundId:', dbRoundId, '(roundId:', this.app?.roundId, 'stepId:', this.app?.stepId, ')');
+                console.log('💾 [Step1] Reporters:', reporters, 'Publics:', publics);
+                const result = await addParticipants(dbRoundId, reporters, publics);
                 if (result.success) {
-                    console.log('✅ Participants auto-saved to database');
+                    console.log('✅ [Step1] Participants auto-saved to database');
                 } else {
-                    console.error('❌ Failed to save participants:', result.error);
+                    console.error('❌ [Step1] Failed to save participants:', result.error);
                 }
             }
         } catch (error) {
-            console.error('❌ Error auto-saving participants:', error);
+            console.error('❌ [Step1] Error auto-saving participants:', error);
         }
     }
     
@@ -786,9 +806,9 @@ export default class Step1Intro extends AbstractStage {
     // Fetch live state from server
     async fetchLiveState() {
         try {
-            const roundNumber = this.roundIndex || 1;
-            console.log('🔍 [VIEWER] Fetching Step1 state for roundNumber:', roundNumber);
-            const result = await getStep1State(roundNumber);
+            const roundId = this.app?.roundId ?? 1; // Logical round
+            console.log('🔍 [VIEWER] Fetching Step1 state for roundId:', roundId);
+            const result = await getStep1State(roundId);
             
             console.log('🔍 [VIEWER] Received Step1 state:', result);
             
