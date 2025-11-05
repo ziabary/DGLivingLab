@@ -28,6 +28,7 @@ class ControlPanelApp {
         this.isInitialized = false;
         this.isRestoring = false;
         this.isAuthenticated = false;
+        this.isReviewMode = false;
         
         this.initAuth();
     }
@@ -137,19 +138,15 @@ class ControlPanelApp {
         console.log("Database result:", result);
         
         if (result.success && result.data) {
-            console.log("Database has state, restoring...");
-            const restored = await this.restoreState(result);
-            if (restored) {
-                console.log("State restored successfully from database");
-            } else {
-                console.log("Failed to restore state, starting fresh");
-                await this.gotoStage(new WelcomeStage({ autoStart: false }));
-                // Persist WelcomeStage to database so viewer syncs
-                await this.persistState(true);
-            }
+            console.log("Database has state, showing welcome with review option");
+            console.log("Creating WelcomeStage with showReviewButton: true");
+            // Show welcome stage with both buttons available
+            await this.gotoStage(new WelcomeStage({ autoStart: false, showReviewButton: true }));
+            // Don't persist state yet - let user choose between new or review
         } else {
             console.log("Database is empty, starting fresh from welcome");
-            await this.gotoStage(new WelcomeStage({ autoStart: false }));
+            console.log("Creating WelcomeStage with showReviewButton: false");
+            await this.gotoStage(new WelcomeStage({ autoStart: false, showReviewButton: false }));
             // Persist WelcomeStage to database so viewer syncs
             await this.persistState(true);
         }
@@ -261,7 +258,13 @@ class ControlPanelApp {
         // Toggle timer button visibility
         const btn = document.getElementById("timer-control-btn");
         if (btn) {
-            btn.style.display = stage.shouldShowTimerButton() ? "" : "none";
+            if (this.isReviewMode) {
+                // In review mode, hide timer button and show next step button
+                btn.style.display = "none";
+                this.showReviewControls();
+            } else {
+                btn.style.display = stage.shouldShowTimerButton() ? "" : "none";
+            }
         }
         
         // Update timer display status class
@@ -340,14 +343,25 @@ class ControlPanelApp {
             await this.gotoStage(new Step3InterGroups());
             return;
         }
+        
+        if (stage instanceof WelcomeStage) {
+            console.log("🔄 Moving from Welcome to Introduction");
+            await this.gotoStage(new IntroductionStage());
+            return;
+        }
     }
     
     async persistState(force = false) {
         try {
-            console.log("persistState called with force:", force, "isRestoring:", this.isRestoring);
+            console.log("persistState called with force:", force, "isRestoring:", this.isRestoring, "isReviewMode:", this.isReviewMode);
             
             if (this.isRestoring && !force) {
                 console.log("Skipping persistence during restoration");
+                return;
+            }
+            
+            if (this.isReviewMode) {
+                console.log("Skipping persistence in review mode");
                 return;
             }
             
@@ -397,6 +411,9 @@ class ControlPanelApp {
                     }
                     if (result.data.step3DbRoundId !== undefined) {
                         this.step3DbRoundId = result.data.step3DbRoundId;
+                    }
+                    if (result.data.step4DbRoundId !== undefined) {
+                        this.step4DbRoundId = result.data.step4DbRoundId;
                     }
                     if (result.data.labId !== undefined) {
                         this.labId = result.data.labId;
@@ -560,6 +577,99 @@ class ControlPanelApp {
             this.isRestoring = false;
             return false;
         }
+    }
+    
+    async enterReviewMode() {
+        console.log("🔍 Entering review mode...");
+        this.isReviewMode = true;
+        
+        // Check if there's existing data to review
+        const result = await getApplicationState();
+        if (result.success && result.data) {
+            console.log("Found existing data, entering review mode");
+            const restored = await this.restoreState(result);
+            if (restored) {
+                console.log("Review mode: State restored successfully from database");
+                // In review mode, we don't auto-start timers or persist new state
+                this.timer.stopTimer();
+                this.updateTimerStatusClass();
+            } else {
+                console.log("Failed to restore state for review");
+                await this.gotoStage(new WelcomeStage({ autoStart: false, showReviewButton: true }));
+            }
+        } else {
+            console.log("No existing data found for review");
+            // Show a message that there's no data to review
+            await this.gotoStage(new WelcomeStage({ autoStart: false, showReviewButton: false }));
+            // You could show a toast or alert here
+            alert("هیچ داده‌ای برای مرور یافت نشد. لطفاً ابتدا یک جلسه جدید شروع کنید.");
+        }
+    }
+    
+    showReviewControls() {
+        // Add review controls to the timer container
+        const timerContainer = document.querySelector('.timer-container');
+        if (timerContainer && !document.getElementById('review-controls')) {
+            const reviewControls = document.createElement('div');
+            reviewControls.id = 'review-controls';
+            reviewControls.style.cssText = `
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+                margin-left: 1rem;
+            `;
+            
+            const nextStepBtn = document.createElement('button');
+            nextStepBtn.className = 'btn';
+            nextStepBtn.innerHTML = `
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/>
+                </svg>
+                <span class="btn-text">مرحله بعد</span>
+            `;
+            nextStepBtn.addEventListener('click', () => {
+                this.nextReviewStep();
+            });
+            
+            const exitReviewBtn = document.createElement('button');
+            exitReviewBtn.className = 'btn';
+            exitReviewBtn.style.background = 'linear-gradient(135deg, #e74c3c 0%, #c0392b 100%)';
+            exitReviewBtn.innerHTML = `
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                </svg>
+                <span class="btn-text">خروج از مرور</span>
+            `;
+            exitReviewBtn.addEventListener('click', () => {
+                this.exitReviewMode();
+            });
+            
+            reviewControls.appendChild(nextStepBtn);
+            reviewControls.appendChild(exitReviewBtn);
+            timerContainer.appendChild(reviewControls);
+        }
+    }
+    
+    async nextReviewStep() {
+        console.log("🔄 Moving to next step in review mode");
+        // Get the next stage based on current stage
+        if (this.currentStage) {
+            await this.onStageComplete(this.currentStage);
+        }
+    }
+    
+    async exitReviewMode() {
+        console.log("🚪 Exiting review mode");
+        this.isReviewMode = false;
+        
+        // Remove review controls
+        const reviewControls = document.getElementById('review-controls');
+        if (reviewControls) {
+            reviewControls.remove();
+        }
+        
+        // Go back to welcome stage
+        await this.gotoStage(new WelcomeStage({ autoStart: false, showReviewButton: true }));
     }
 }
 

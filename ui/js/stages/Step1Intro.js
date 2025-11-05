@@ -392,6 +392,13 @@ export default class Step1Intro extends AbstractStage {
 
     async loadEventCards() {
         try {
+            // Check if we're in review mode
+            if (this.app?.isReviewMode) {
+                console.log("Review mode: Loading existing data instead of fresh API data");
+                await this.loadExistingData();
+                return;
+            }
+            
             console.log("Loading event cards from API...");
             const result = await getEventCards();
             
@@ -419,6 +426,133 @@ export default class Step1Intro extends AbstractStage {
             showToast('خطا در بارگذاری کارت‌های واقعه', { type: 'error' });
             this.events = [];
         }
+    }
+
+    async loadExistingData() {
+        try {
+            console.log("Loading existing Step1 data for review mode...");
+            
+            // Get the current round number for this step
+            const roundNumber = this.app?.roundId || 1;
+            console.log("Loading data for round:", roundNumber);
+            
+            // Load existing Step1 state
+            const result = await getStep1State(roundNumber);
+            
+            if (result.success && result.data) {
+                const data = result.data;
+                console.log("Loaded existing Step1 data:", data);
+                
+                // Load event cards first (without review mode check)
+                console.log("Loading event cards for review mode...");
+                const eventCardsResult = await getEventCards();
+                
+                if (eventCardsResult.success && eventCardsResult.data) {
+                    this.events = eventCardsResult.data.map(card => ({
+                        id: card.id,
+                        summary: card.short || card.text?.substring(0, 50) + '...',
+                        text: card.text,
+                        scores: { 
+                            justice: card.justice || 1, 
+                            innovation: card.innovation || 1, 
+                            sustainability: card.sustainability || 1 
+                        }
+                    }));
+                    console.log(`Loaded ${this.events.length} event cards for review`);
+                }
+                
+                // Set the selected event card if it exists
+                if (data.eventCard) {
+                    this.selectedEventId = data.eventCard.id;
+                    console.log("Set selected event card:", data.eventCard);
+                }
+                
+                // Store participants data for later use in updateUI
+                this.loadedReporters = data.reporters || [];
+                this.loadedPublics = data.publics || [];
+                
+                console.log("Stored reporters:", this.loadedReporters);
+                console.log("Stored publics:", this.loadedPublics);
+                
+                // Update the UI to show the loaded data (with a small delay to ensure DOM is ready)
+                setTimeout(() => {
+                    this.updateUI();
+                }, 100);
+                
+            } else {
+                console.log("No existing Step1 data found, loading fresh data");
+                // Fallback to loading fresh data (without review mode check)
+                const fallbackResult = await getEventCards();
+                if (fallbackResult.success && fallbackResult.data) {
+                    this.events = fallbackResult.data.map(card => ({
+                        id: card.id,
+                        summary: card.short || card.text?.substring(0, 50) + '...',
+                        text: card.text,
+                        scores: { 
+                            justice: card.justice || 1, 
+                            innovation: card.innovation || 1, 
+                            sustainability: card.sustainability || 1 
+                        }
+                    }));
+                }
+            }
+        } catch (error) {
+            console.error("Error loading existing data:", error);
+            // Fallback to loading fresh data (without review mode check)
+            const errorFallbackResult = await getEventCards();
+            if (errorFallbackResult.success && errorFallbackResult.data) {
+                this.events = errorFallbackResult.data.map(card => ({
+                    id: card.id,
+                    summary: card.short || card.text?.substring(0, 50) + '...',
+                    text: card.text,
+                    scores: { 
+                        justice: card.justice || 1, 
+                        innovation: card.innovation || 1, 
+                        sustainability: card.sustainability || 1 
+                    }
+                }));
+            }
+        }
+    }
+
+    updateUI() {
+        console.log("Updating UI with loaded data...");
+        
+        // Update the event card select
+        this.populateSelect();
+        
+        // Set the selected event card
+        if (this.selectedEventId) {
+            const selectEl = document.getElementById('event-card-select');
+            if (selectEl) {
+                selectEl.value = this.selectedEventId;
+                console.log("Set event card select to:", this.selectedEventId);
+            } else {
+                console.log("Event card select element not found");
+            }
+        }
+        
+        // Set reporter names
+        const reporterInputs = ['reporter-1', 'reporter-2', 'reporter-3'];
+        reporterInputs.forEach((inputId, index) => {
+            const input = document.getElementById(inputId);
+            console.log(`Looking for ${inputId}:`, input ? 'found' : 'not found');
+            if (input && this.loadedReporters && this.loadedReporters[index]) {
+                input.value = this.loadedReporters[index];
+                console.log(`Set ${inputId} to:`, this.loadedReporters[index]);
+            }
+        });
+        
+        // Set public names
+        const publicInputs = ['public-1', 'public-2', 'public-3'];
+        publicInputs.forEach((inputId, index) => {
+            const input = document.getElementById(inputId);
+            console.log(`Looking for ${inputId}:`, input ? 'found' : 'not found');
+            if (input && this.loadedPublics && this.loadedPublics[index]) {
+                input.value = this.loadedPublics[index];
+                console.log(`Set ${inputId} to:`, this.loadedPublics[index]);
+            }
+        });
     }
 
     populateSelect() {

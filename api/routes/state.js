@@ -59,10 +59,10 @@ function shouldIncrementRound(prevStepName, newStepName) {
 // GET /api/state - Get current application state
 router.get('/', async (req, res) => {
     try {
-        // Get the most recent round/step (any status except 'finished' or 'cancelled')
+        // Get the most recent round/step (any status except 'cancelled')
         const currentRound = await database.get(`
             SELECT * FROM rounds 
-            WHERE status IN ('active', 'paused', 'pending') 
+            WHERE status IN ('active', 'paused', 'pending', 'finished') 
             ORDER BY created_at DESC 
             LIMIT 1
         `);
@@ -79,7 +79,7 @@ router.get('/', async (req, res) => {
             return res.json({ 
                 success: true, 
                 data: null,
-                message: 'No active, paused, or pending round found'
+                message: 'No rounds found in database'
             });
         }
         
@@ -91,6 +91,7 @@ router.get('/', async (req, res) => {
         
         let step1DbRoundId = null;
         let step3DbRoundId = null;
+        let step4DbRoundId = null;
         
         if (stepId === 1) {
             // We're in Step1, use current dbRoundId
@@ -116,6 +117,16 @@ router.get('/', async (req, res) => {
             `, [roundId]);
             step3DbRoundId = step3Round ? step3Round.id : null;
         }
+        // Look up Step4 dbRoundId if we're at or past Step4
+        if (stepId >= 4 && roundId > 0) {
+            const step4Round = await database.get(`
+                SELECT id FROM rounds
+                WHERE round_id = ? AND step_id = 4
+                ORDER BY created_at DESC
+                LIMIT 1
+            `, [roundId]);
+            step4DbRoundId = step4Round ? step4Round.id : null;
+        }
         
         // Build state data from current round
         const stateData = {
@@ -127,6 +138,7 @@ router.get('/', async (req, res) => {
             dbRoundId, // Current step's database ID
             step1DbRoundId, // Step1's database ID for this round (for participants, news, event cards)
             step3DbRoundId, // Step3's database ID for this round (for suggestions) - null if not reached yet
+            step4DbRoundId, // Step4's database ID for this round (for voting results)
             
             currentStep: currentRound.step_name,
             status: currentRound.status,
@@ -346,6 +358,7 @@ router.put('/', async (req, res) => {
             // ✅ Calculate centralized dbRoundId values for new round
             let step1DbRoundId = null;
             let step3DbRoundId = null;
+            let step4DbRoundId = null;
             
             if (newStepId === 1) {
                 step1DbRoundId = newRoundResult.id;
@@ -362,6 +375,12 @@ router.put('/', async (req, res) => {
                 `, [newRoundId]);
                 step3DbRoundId = step3Round ? step3Round.id : null;
             }
+            if (newStepId >= 4 && newRoundId > 0) {
+                const step4Round = await database.get(`
+                    SELECT id FROM rounds WHERE round_id = ? AND step_id = 4 ORDER BY created_at DESC LIMIT 1
+                `, [newRoundId]);
+                step4DbRoundId = step4Round ? step4Round.id : null;
+            }
             
             return res.json({ 
                 success: true, 
@@ -372,6 +391,7 @@ router.put('/', async (req, res) => {
                     stepId: newStepId,
                     step1DbRoundId,
                     step3DbRoundId,
+                    step4DbRoundId,
                     message: 'New round entry created for step' 
                 } 
             });
@@ -404,6 +424,7 @@ router.put('/', async (req, res) => {
         // ✅ Calculate centralized dbRoundId values after update
         let step1DbRoundId = null;
         let step3DbRoundId = null;
+        let step4DbRoundId = null;
         
         if (currentRound.step_id === 1) {
             step1DbRoundId = currentRound.id;
@@ -420,6 +441,12 @@ router.put('/', async (req, res) => {
             `, [currentRound.round_id]);
             step3DbRoundId = step3Round ? step3Round.id : null;
         }
+        if (currentRound.step_id >= 4 && currentRound.round_id > 0) {
+            const step4Round = await database.get(`
+                SELECT id FROM rounds WHERE round_id = ? AND step_id = 4 ORDER BY created_at DESC LIMIT 1
+            `, [currentRound.round_id]);
+            step4DbRoundId = step4Round ? step4Round.id : null;
+        }
         
         // ✅ ALWAYS return current state values (single source of truth)
         res.json({ 
@@ -431,6 +458,7 @@ router.put('/', async (req, res) => {
                 stepId: currentRound.step_id,
                 step1DbRoundId,
                 step3DbRoundId,
+                step4DbRoundId,
                 message: 'State updated successfully' 
             } 
         });

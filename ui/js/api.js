@@ -1057,6 +1057,27 @@ export async function saveRoundScores(roundId, scores) {
     return await apiRequest('POST', `/api/scores/round/${roundId}`, { scores });
 }
 
+// Get round scores (group and/or player) for a specific round
+export async function getRoundScores(roundId, type = 'both') {
+    if (shouldUseMockAPI()) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return { success: true, data: { groupScores: [], playerScores: [] } };
+    }
+    try {
+        const response = await fetch(`/api/rounds/${roundId}/scores?type=${encodeURIComponent(type)}`, {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    } catch (error) {
+        console.error('Error fetching round scores:', error);
+        return { success: false, error: error.message };
+    }
+}
+
 // Mock API for scoring data (deprecated - kept for backward compatibility)
 export async function getRawScores() {
   // Mock مصوبه scores

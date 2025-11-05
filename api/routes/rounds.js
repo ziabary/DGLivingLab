@@ -288,18 +288,19 @@ router.get('/lab/:labId/approved-proposals', async (req, res) => {
                 p.score_innovation,
                 p.score_justice,
                 p.score_sustainability,
-                r.round_number,
+                r.round_id,
                 r.step_name
             FROM round_voting_results rvr
             JOIN proposals p ON rvr.proposal_id = p.id
             JOIN rounds r ON rvr.round_id = r.id
             WHERE r.lab_id = ? AND rvr.approved = 1
-            ORDER BY r.round_number ASC, rvr.votes_for DESC
+            ORDER BY r.round_id ASC, rvr.votes_for DESC
         `;
         
         const approvedProposals = await Round.db.all(sql, [labId]);
         res.json({ success: true, data: approvedProposals });
     } catch (error) {
+        console.error('❌ Error fetching approved proposals:', error);
         res.status(500).json({ success: false, error: error.message });
     }
 });

@@ -14,6 +14,7 @@ const newsModel = new News();
 const participantModel = new Participant();
 const suggestionModel = new Suggestion();
 const voteModel = require('../models/Vote');
+const cardModel = require('../models/Card');
 
 /**
  * GET /api/viewer-state
@@ -148,6 +149,7 @@ router.get('/', async (req, res) => {
         // Calculate all dbRoundId values that stages might need
         let step1DbRoundId = null;
         let step3DbRoundId = null;
+        let step4DbRoundId = null;
         
         if (stepId === 1) {
             // We're in Step1, use current dbRoundId
@@ -161,6 +163,10 @@ router.get('/', async (req, res) => {
         if (stepId >= 3 && roundId > 0) {
             step3DbRoundId = await findStep3RoundId(roundId);
         }
+        // Look up Step4 dbRoundId if we're at or past Step4
+        if (stepId >= 4 && roundId > 0) {
+            step4DbRoundId = await findStep4RoundId(roundId);
+        }
         
         console.log('📺 [VIEWER-STATE] Centralized dbRoundId management:', {
             currentStep,
@@ -168,7 +174,8 @@ router.get('/', async (req, res) => {
             stepId,
             dbRoundId,
             step1DbRoundId,
-            step3DbRoundId
+            step3DbRoundId,
+            step4DbRoundId
         });
         
         // Build comprehensive response with flat structure
@@ -185,6 +192,7 @@ router.get('/', async (req, res) => {
                 dbRoundId, // Current step's database ID
                 step1DbRoundId, // Step1's database ID for this round (for participants, news, event cards)
                 step3DbRoundId, // Step3's database ID for this round (for suggestions) - null if not reached yet
+                step4DbRoundId, // Step4's database ID (voting)
                 
                 labId,
                 
@@ -246,11 +254,14 @@ router.get('/', async (req, res) => {
                 response.data.votingResults = step4Data.votingResults;
             }
         } else if (currentStep === 'step5result' || currentStep === 'step5') {
-            const step5Data = await loadStep5Data(roundId, step1DbRoundId);
+            const step5Data = await loadStep5Data(roundId, step1DbRoundId, step4DbRoundId, dbRoundId);
             if (step5Data) {
                 response.data.scores = step5Data.scores;
                 response.data.results = step5Data.results;
                 response.data.reporters = step5Data.reporters;
+                response.data.cards = step5Data.cards;
+                response.data.approvedProposals = step5Data.approvedProposals;
+                response.data.roundCards = step5Data.roundCards;
             }
         }
         
@@ -320,6 +331,29 @@ async function findStep3RoundId(roundId) {
         return null;
     } catch (error) {
         console.error('❌ [findStep3RoundId] Error:', error);
+        return null;
+    }
+}
+
+async function findStep4RoundId(roundId) {
+    try {
+        console.log('📺 [findStep4RoundId] Searching for Step4 with roundId:', roundId);
+        const query = `
+            SELECT id, round_id, step_id, step_name, created_at
+            FROM rounds 
+            WHERE round_id = ? AND step_id = 4
+            ORDER BY created_at DESC 
+            LIMIT 1
+        `;
+        const row = await baseModel.db.get(query, [roundId]);
+        if (row) {
+            console.log('✅ [findStep4RoundId] Found Step4:', row);
+            return row.id;
+        }
+        console.warn('⚠️ [findStep4RoundId] No Step4 found for roundId:', roundId);
+        return null;
+    } catch (error) {
+        console.error('❌ [findStep4RoundId] Error:', error);
         return null;
     }
 }
@@ -479,15 +513,72 @@ async function loadStep4Data(roundId, suggestionsRoundId, votingRoundId) {
     }
 }
 
-async function loadStep5Data(roundId, dbRoundId) {
+async function loadStep5Data(roundId, step1DbRoundId, step4DbRoundId, dbRoundId) {
     try {
-        console.log('📺 [loadStep5Data] Called with roundId:', roundId, 'dbRoundId:', dbRoundId);
-        // Load scores/results
-        // TODO: Implement when scores model is ready
+        console.log('📺 [loadStep5Data] Called:', { roundId, step1DbRoundId, step4DbRoundId, dbRoundId });
+        
+        // Load round cards (event and impact cards) using Card model union query
+        const cards = await cardModel.getRoundCards(step1DbRoundId || dbRoundId);
+        console.log('📺 [loadStep5Data] Found cards:', cards.length);
+        
+        // Load approved proposals for this round
+        const approvedProposalsQuery = `
+            SELECT 
+                rvr.proposal_id,
+                p.text,
+                p.short,
+                p.score_sustainability,
+                p.score_justice,
+                p.score_innovation,
+                rvr.votes_for,
+                rvr.votes_against,
+                rvr.votes_abstain,
+                rvr.total_voters,
+                rvr.approved
+            FROM round_voting_results rvr
+            JOIN proposals p ON rvr.proposal_id = p.id
+            WHERE rvr.round_id = ? AND rvr.approved = 1
+            ORDER BY rvr.votes_for DESC
+        `;
+        
+        const approvedProposals = await baseModel.db.all(approvedProposalsQuery, [step4DbRoundId || dbRoundId]);
+        console.log('📺 [loadStep5Data] Found approved proposals:', approvedProposals.length);
+        
+        // Load final scores for this round
+        const scoresQuery = `
+            SELECT 
+                group_name,
+                final_score
+            FROM round_final_scores
+            WHERE round_id = ?
+            ORDER BY final_score DESC
+        `;
+        
+        const scores = await baseModel.db.all(scoresQuery, [dbRoundId]);
+        console.log('📺 [loadStep5Data] Found scores:', scores.length);
+        
+        // Load reporters for this round
+        const reportersQuery = `
+            SELECT DISTINCT name
+            FROM participants
+            WHERE round_id = ? AND role = 'reporter'
+            ORDER BY name
+        `;
+        
+        const reporters = await baseModel.db.all(reportersQuery, [dbRoundId]);
+        console.log('📺 [loadStep5Data] Found reporters:', reporters.length);
         
         return {
-            scores: [],
-            results: {}
+            cards: cards,
+            approvedProposals: approvedProposals,
+            roundCards: cards, // Alias for compatibility
+            scores: scores,
+            results: {
+                groupScores: scores,
+                approvedProposals: approvedProposals,
+                cards: cards
+            },
+            reporters: reporters.map(r => r.name)
         };
     } catch (error) {
         console.error('Error loading Step5 data:', error);

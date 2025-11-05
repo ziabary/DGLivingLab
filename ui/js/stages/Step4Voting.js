@@ -41,45 +41,24 @@ export default class Step4Voting extends AbstractStage {
      
      return `
        <style>
-         .vote-display {
+         .vote-box {
+           flex: 1;
+           margin: 0 0.5rem;
+           min-height: 80px;
            display: flex;
-           justify-content: space-between;
+           flex-direction: column;
+           justify-content: center;
            align-items: center;
-           padding: 0.8rem 1rem;
-           background: rgba(255, 255, 255, 0.05);
-           border-radius: 0.5rem;
-           margin-bottom: 0.5rem;
          }
-         .vote-label {
-           font-size: 1.2rem;
-           color: #ecf0f1;
-           font-weight: 500;
-         }
-         .vote-value {
-           font-size: 1.5rem;
-           font-weight: bold;
-           min-width: 60px;
-           text-align: center;
-           padding: 0.3rem 0.8rem;
-           border-radius: 0.3rem;
-         }
-         .vote-value.yes {
-           color: #27ae60;
-           background: rgba(39, 174, 96, 0.2);
-         }
-         .vote-value.abstain {
-           color: #f39c12;
-           background: rgba(243, 156, 18, 0.2);
-         }
-         .vote-value.no {
-           color: #e74c3c;
-           background: rgba(231, 76, 60, 0.2);
+         .voting-card-votes {
+           display: flex;
+           gap: 1rem;
+           margin-top: 1rem;
          }
        </style>
-       <div class="content-section" style="padding: 2rem;">
-         <h2 style="text-align: center; color: #3498db; margin-bottom: 2rem; font-size: 2rem;">رأی‌گیری</h2>
+       <div class="content-section">
          <div id="voting-cards" class="voting-cards">
-           ${suggestions.length > 0 ? suggestions.map(s => this.renderViewerCard(s, votingResults[s.id])).join('') : '<p style="text-align: center; color: #95a5a6;">در انتظار پیشنهادات...</p>'}
+           ${suggestions.length > 0 ? suggestions.map(s => this.renderViewerCard(s, votingResults[s.id])).join('') : '<p class="no-proposals">در انتظار پیشنهادات...</p>'}
          </div>
        </div>
      `;
@@ -108,20 +87,20 @@ export default class Step4Voting extends AbstractStage {
          </div>
          ` : ''}
          <div class="voting-card-votes">
-           <div class="vote-display">
-             <span class="vote-label">موافق:</span>
-             <span class="vote-value yes">${votesFor}</span>
+           <div class="vote-box" style="background: rgba(39, 174, 96, 0.1); border: 2px solid #27ae60; border-radius: 8px; padding: 1rem; text-align: center;">
+             <div style="color: #27ae60; font-size: 0.9rem; margin-bottom: 0.5rem;">موافق</div>
+             <div style="color: #27ae60; font-size: 2rem; font-weight: bold;">${votesFor}</div>
            </div>
-           <div class="vote-display">
-             <span class="vote-label">ممتنع:</span>
-             <span class="vote-value abstain">${votesAbstain}</span>
+           <div class="vote-box" style="background: rgba(243, 156, 18, 0.1); border: 2px solid #f39c12; border-radius: 8px; padding: 1rem; text-align: center;">
+             <div style="color: #f39c12; font-size: 0.9rem; margin-bottom: 0.5rem;">ممتنع</div>
+             <div style="color: #f39c12; font-size: 2rem; font-weight: bold;">${votesAbstain}</div>
            </div>
-           <div class="vote-display">
-             <span class="vote-label">مخالف:</span>
-             <span class="vote-value no">${votesAgainst}</span>
+           <div class="vote-box" style="background: rgba(231, 76, 60, 0.1); border: 2px solid #e74c3c; border-radius: 8px; padding: 1rem; text-align: center;">
+             <div style="color: #e74c3c; font-size: 0.9rem; margin-bottom: 0.5rem;">مخالف</div>
+             <div style="color: #e74c3c; font-size: 2rem; font-weight: bold;">${votesAgainst}</div>
            </div>
          </div>
-         ${total > 0 ? `<div style="text-align: center; margin-top: 1rem; color: #95a5a6;">جمع آرا: ${total}</div>` : ''}
+         ${total > 0 ? `<div style="text-align: center; margin-top: 1rem; color: #95a5a6; font-size: 0.9rem;">جمع آرا: ${total}</div>` : ''}
        </div>
      `;
    }
@@ -139,13 +118,18 @@ export default class Step4Voting extends AbstractStage {
     const container = document.getElementById("voting-cards");
     const btn = document.getElementById("submit-votes");
     
-    // Get round number for loading suggestions
-    // Suggestions are saved in Step3, so we need to query by round_number (not dbRoundId)
-    const roundNumber = this.app?.roundId ?? 1;
-    console.log('🔍 [DEBUG] Loading suggestions for round number:', roundNumber, '(roundId:', this.app?.roundId ?? 1, ')');
+    // ✅ Use centrally managed step3DbRoundId (where suggestions are saved)
+    const step3DbRoundId = this.app?.step3DbRoundId;
+    console.log('🔍 [DEBUG] Loading suggestions with step3DbRoundId:', step3DbRoundId, '(centrally managed)');
     
-    // Use the new by-round-number endpoint
-    const res = await fetch(`/api/suggestions/by-round-number/${roundNumber}`).then(r => r.json());
+    if (!step3DbRoundId) {
+      console.error('❌ [DEBUG] step3DbRoundId not available from app');
+      if (container) container.innerHTML = '<p class="no-proposals">در انتظار پیشنهادات...</p>';
+      return;
+    }
+    
+    // Use the direct roundId endpoint with Step3's database ID
+    const res = await fetch(`/api/suggestions/${step3DbRoundId}`).then(r => r.json());
     console.log('🔍 [DEBUG] Suggestions result:', res);
     
     const suggestions = res && res.success ? res.suggestions : [];

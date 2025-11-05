@@ -102,12 +102,13 @@ const startServer = async () => {
             res.sendFile(path.join(__dirname, 'ui', 'control.html'));
         });
         
-        // Start server
-        app.listen(PORT, () => {
-            console.log(`🚀 DG-LivingLab server running on port ${PORT}`);
-            console.log(`🌐 Open http://localhost:3000 in your browser`);
-            console.log(`📊 Health check: http://localhost:3000/health`);
-            console.log(`🔗 API documentation: http://localhost:3000/api`);
+        // Start server listening on all interfaces
+        app.listen(PORT, '0.0.0.0', () => {
+            console.log(`🚀 DG-LivingLab server running on 0.0.0.0:${PORT}`);
+            console.log(`🌐 Local:    http://localhost:${PORT}`);
+            console.log(`🌐 Network:  http://<your-host-ip>:${PORT}`);
+            console.log(`📊 Health check: http://localhost:${PORT}/health`);
+            console.log(`🔗 API documentation: http://localhost:${PORT}/api`);
             console.log(`🗄️  Database: SQLite at ./data/living_lab.db`);
         });
         

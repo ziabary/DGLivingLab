@@ -1,6 +1,6 @@
 import AbstractStage from './AbstractStage.js';
 import showToast from '../toast.js';
-import { getRawScores, saveImpactCard, getRoundCards, getApprovedProposals, getImpactCards, saveRoundScores } from '../api.js';
+import { getRawScores, saveImpactCard, getRoundCards, getApprovedProposals, getImpactCards, saveRoundScores, getRoundScores } from '../api.js';
 import playSiren from '../siren.js';
 
 export default class Step5Result extends AbstractStage {
@@ -23,6 +23,17 @@ export default class Step5Result extends AbstractStage {
             return this.renderScoringTableSync();
         }
         
+        // Viewer: show placeholder until impact card is selected and results are computed
+        if (this.app?.isViewerMode) {
+            return `
+                <div class="content-section" style="padding: 2rem;">
+                    <p style="text-align: center; color: #95a5a6; font-size: 1.1rem;">
+                        در انتظار انتخاب کارت اثرگذاری و محاسبه امتیازات
+                    </p>
+                </div>
+            `;
+        }
+
         return `
             <div class="content-section">
                 <div class="form-section">
@@ -80,6 +91,9 @@ export default class Step5Result extends AbstractStage {
                         <tr><td colspan="13" style="text-align: center; padding: 2rem;">در حال بارگذاری...</td></tr>
                     </tbody>
                 </table>
+            </div>
+            <div id="top-subgroup-container" style="margin-top: 1rem; text-align: center; color: #ecf0f1;">
+                <span id="top-subgroup-text" style="font-weight: 700;"></span>
             </div>
             <div style="text-align: left; margin-top: 2rem;">
                 ${this.app?.roundId ?? 1 < 2 ? 
@@ -214,12 +228,17 @@ export default class Step5Result extends AbstractStage {
         };
 
         // Calculate total sum for each group (sum of all three columns)
-        const finalGroupTotals = {
+        let finalGroupTotals = {
             group1: finalTotals.group1.sustainability + finalTotals.group1.justice + finalTotals.group1.innovation,
             group2: finalTotals.group2.sustainability + finalTotals.group2.justice + finalTotals.group2.innovation,
             group3: finalTotals.group3.sustainability + finalTotals.group3.justice + finalTotals.group3.innovation,
             raw: finalTotals.raw.sustainability + finalTotals.raw.justice + finalTotals.raw.innovation
         };
+
+        // If server-saved totals exist (authoritative), override for viewer to match controller exactly
+        if (this.app?.isViewerMode && this.savedGroupTotals) {
+            finalGroupTotals = { ...finalGroupTotals, ...this.savedGroupTotals };
+        }
         
         // Store finalGroupTotals for saving to database later
         this.finalGroupTotals = finalGroupTotals;
@@ -292,6 +311,11 @@ export default class Step5Result extends AbstractStage {
     }
 
     bindEvents() {
+        // In viewer mode, start polling for impact card and results
+        if (this.app?.isViewerMode) {
+            this.startViewerPolling();
+        }
+
         if (this.showTable) {
             this.loadTableData();
             this.bindTableEvents();
@@ -300,33 +324,140 @@ export default class Step5Result extends AbstractStage {
         }
     }
 
+    startViewerPolling() {
+        console.log('📺 [Step5] Starting viewer polling for impact card and results...');
+        
+        // Initial check
+        this.checkForImpactCardAndResults();
+        
+        // Poll every 2 seconds for impact card and results
+        this.viewerPollInterval = setInterval(() => {
+            this.checkForImpactCardAndResults();
+        }, 2000);
+    }
+
+    async checkForImpactCardAndResults() {
+        try {
+            const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
+            console.log('🔍 [Step5] Checking for impact card in round:', roundId);
+            
+            const cardsResult = await getRoundCards(roundId);
+            const cards = (cardsResult.success && cardsResult.data) ? cardsResult.data : [];
+            const hasImpact = cards.some(c => c.card_type === 'impact');
+            
+            console.log('🔍 [Step5] Cards found:', cards.length, 'Has impact card:', hasImpact);
+            
+            if (hasImpact && !this.showTable) {
+                console.log('✅ [Step5] Impact card detected, switching to results view');
+                this.showTable = true;
+                
+                // Stop polling since we found the impact card
+                if (this.viewerPollInterval) {
+                    clearInterval(this.viewerPollInterval);
+                    this.viewerPollInterval = null;
+                }
+                
+                // Re-render the stage content to show the table
+                if (this.app && typeof this.app.gotoStage === 'function') {
+                    this.app.gotoStage(this, { skipTimerInit: true });
+                }
+            }
+        } catch (e) {
+            console.error('❌ [Step5] Error checking for impact card:', e);
+        }
+    }
+
+    // Clean up polling when stage is destroyed
+    onDestroy() {
+        if (this.viewerPollInterval) {
+            clearInterval(this.viewerPollInterval);
+            this.viewerPollInterval = null;
+        }
+    }
+
+    // Update from comprehensive viewer state (called by app.js)
+    updateFromViewerState(viewerState) {
+        console.log('📺 [Step5] Updating from viewer state:', viewerState);
+        
+        // Check if we have cards data in the viewer state
+        if (viewerState.cards && Array.isArray(viewerState.cards)) {
+            const hasImpact = viewerState.cards.some(c => c.card_type === 'impact');
+            console.log('📺 [Step5] Viewer state has cards:', viewerState.cards.length, 'Has impact card:', hasImpact);
+            
+            if (hasImpact && !this.showTable) {
+                console.log('✅ [Step5] Impact card detected in viewer state, switching to results view');
+                this.showTable = true;
+                
+                // Stop polling since we found the impact card
+                if (this.viewerPollInterval) {
+                    clearInterval(this.viewerPollInterval);
+                    this.viewerPollInterval = null;
+                }
+                
+                // Re-render the stage content to show the table
+                if (this.app && typeof this.app.gotoStage === 'function') {
+                    this.app.gotoStage(this, { skipTimerInit: true });
+                }
+            }
+        }
+        
+        // Check if we have approved proposals data
+        if (viewerState.approvedProposals && Array.isArray(viewerState.approvedProposals)) {
+            console.log('📺 [Step5] Viewer state has approved proposals:', viewerState.approvedProposals.length);
+            this.approvedProposals = viewerState.approvedProposals;
+        }
+        
+        // Check if we have round cards data
+        if (viewerState.roundCards && Array.isArray(viewerState.roundCards)) {
+            console.log('📺 [Step5] Viewer state has round cards:', viewerState.roundCards.length);
+            this.roundCards = viewerState.roundCards;
+        }
+    }
+
     async loadTableData() {
         const tbody = document.getElementById('scoring-table-body');
         if (!tbody) return;
 
         try {
-            const roundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
+            const currentDbRoundId = this.app?.dbRoundId || ((this.app?.roundId ?? 1) + 1);
+            const step1DbRoundId = this.app?.step1DbRoundId || null;
+            const step4DbRoundId = this.app?.step4DbRoundId || null;
             
-            // Load cards from database
-            console.log('🔍 [DEBUG] Loading cards for round:', roundId);
-            const cardsResult = await getRoundCards(roundId);
-            if (cardsResult.success && cardsResult.data) {
-                console.log('✅ [DEBUG] Cards loaded:', cardsResult.data);
-                this.roundCards = cardsResult.data;
+            // Prefer already-synced data in viewer mode to avoid discrepancies
+            if (!(this.app?.isViewerMode && Array.isArray(this.roundCards) && this.roundCards.length > 0)) {
+                // Load cards: event from Step1, impact from current (Step5)
+                console.log('🔍 [DEBUG] Loading Step1 cards for event, dbRoundId:', step1DbRoundId);
+                const step1Cards = step1DbRoundId ? await getRoundCards(step1DbRoundId) : { success: false };
+                console.log('🔍 [DEBUG] Loading Step5 cards for impact, dbRoundId:', currentDbRoundId);
+                const currentCards = await getRoundCards(currentDbRoundId);
+
+                const cardsA = (step1Cards.success && step1Cards.data) ? step1Cards.data : [];
+                const cardsB = (currentCards.success && currentCards.data) ? currentCards.data : [];
+                // Merge keeping latest of each type (impact from Step5 overrides)
+                const merged = [];
+                const byType = {};
+                [...cardsA, ...cardsB].forEach(c => { byType[c.card_type] = c; });
+                Object.keys(byType).forEach(k => merged.push(byType[k]));
+                this.roundCards = merged;
+                console.log('✅ [DEBUG] Merged cards:', this.roundCards);
             } else {
-                console.warn('⚠️ [DEBUG] No cards found or error:', cardsResult.error);
-                this.roundCards = [];
+                console.log('📺 [DEBUG] Using viewer-synced roundCards (no refetch)');
             }
             
             // Load approved proposals from database
-            console.log('🔍 [DEBUG] Loading approved proposals for round:', roundId);
-            const proposalsResult = await getApprovedProposals(roundId);
-            if (proposalsResult.success && proposalsResult.data) {
-                console.log('✅ [DEBUG] Approved proposals loaded:', proposalsResult.data);
-                this.approvedProposals = proposalsResult.data;
+            if (!(this.app?.isViewerMode && Array.isArray(this.approvedProposals) && this.approvedProposals.length > 0)) {
+                const approvedRoundId = step4DbRoundId || currentDbRoundId;
+                console.log('🔍 [DEBUG] Loading approved proposals from voting round:', approvedRoundId);
+                const proposalsResult = await getApprovedProposals(approvedRoundId);
+                if (proposalsResult.success && proposalsResult.data) {
+                    console.log('✅ [DEBUG] Approved proposals loaded:', proposalsResult.data);
+                    this.approvedProposals = proposalsResult.data;
+                } else {
+                    console.warn('⚠️ [DEBUG] No approved proposals found or error:', proposalsResult.error);
+                    this.approvedProposals = [];
+                }
             } else {
-                console.warn('⚠️ [DEBUG] No approved proposals found or error:', proposalsResult.error);
-                this.approvedProposals = [];
+                console.log('📺 [DEBUG] Using viewer-synced approvedProposals (no refetch)');
             }
             
             const tableHTML = await this.renderScoringTable();
@@ -342,12 +473,62 @@ export default class Step5Result extends AbstractStage {
                     'جامعه پژوهشی و فعالین اجتماعی': this.finalGroupTotals.group3
                 };
                 
-                const result = await saveRoundScores(roundId, scores);
+                const result = await saveRoundScores(currentDbRoundId, scores);
                 if (result.success) {
                     console.log('✅ Final scores saved successfully');
                 } else {
                     console.error('❌ Failed to save final scores:', result.error);
                 }
+            }
+
+            // Fetch and display top subgroup by individual score (player satisfaction)
+            try {
+                // Also fetch authoritative group totals to align with controller if available
+                const [playerRes, groupRes] = await Promise.all([
+                    getRoundScores(currentDbRoundId, 'player'),
+                    getRoundScores(currentDbRoundId, 'group')
+                ]);
+
+                if (groupRes.success && groupRes.data && Array.isArray(groupRes.data.groupScores)) {
+                    const mapByName = {};
+                    groupRes.data.groupScores.forEach(g => { mapByName[g.group_name] = g.total ?? g.final_score ?? 0; });
+                    // Map fixed names to table columns order
+                    this.savedGroupTotals = {
+                        group1: mapByName['حاکمیت'] ?? undefined,
+                        group2: mapByName['بخش خصوصی'] ?? undefined,
+                        group3: mapByName['جامعه پژوهشی و فعالین اجتماعی'] ?? undefined
+                    };
+                    // Re-render final row with saved totals if present
+                    if (this.savedGroupTotals.group1 != null || this.savedGroupTotals.group2 != null || this.savedGroupTotals.group3 != null) {
+                        // Replace final row values post-render
+                        const cells = document.querySelectorAll('.table-cell-main-sum td');
+                        // safer: directly replace by ids would require ids; skip DOM rewrite here as we already pass on next render
+                    }
+                }
+
+                const scoresResult = playerRes;
+                if (scoresResult.success && scoresResult.data && scoresResult.data.playerScores) {
+                    const players = scoresResult.data.playerScores;
+                    if (Array.isArray(players) && players.length > 0) {
+                        // Each entry has { name, playerNumber, rounds, totalScore }
+                        // We'll determine subgroup by the highest round score in this round if available
+                        let top = null;
+                        players.forEach(p => {
+                            // Some APIs might include per-round detail; fall back to totalScore
+                            const score = p.totalScore ?? 0;
+                            const subgroup = p.subgroup_name || p.subgroup || p.rounds?.[`round${this.app?.roundId}`]?.subgroup || '';
+                            if (top == null || score > top.score) {
+                                top = { subgroup, score };
+                            }
+                        });
+                        const el = document.getElementById('top-subgroup-text');
+                        if (el && top && top.subgroup) {
+                            el.textContent = `زیرگروه برتر در امتیاز فردی: ${top.subgroup}`;
+                        }
+                    }
+                }
+            } catch (e) {
+                // Non-fatal
             }
         } catch (error) {
             console.error('❌ [DEBUG] Error loading table data:', error);
